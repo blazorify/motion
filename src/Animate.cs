@@ -19,6 +19,10 @@ namespace Blazorify.Motion {
 		private const Int32 HoverDuration = 200;
 		private const Int32 PressDuration = 120;
 
+		// Painted before the script arrives, a Load entrance would show, vanish and play. Only where scripts run, and
+		// revealed after three seconds should the script never come, so content is never lost to a failed load.
+		private const String LoadHidden = "<style>@media (scripting: enabled) { [data-bm-on=\"load\"]:not([data-bm-state]) { visibility: hidden; animation: bm-reveal 0s 3s forwards; } } @keyframes bm-reveal { to { visibility: visible; } }</style>";
+
 		private readonly MotionScript script;
 		private ElementReference element;
 		private Boolean rendered;
@@ -180,12 +184,16 @@ namespace Blazorify.Motion {
 				return;
 			}
 
-			builder.OpenElement(0, this.Tag);
-			builder.AddMultipleAttributes(1, this.AdditionalAttributes);
+			if (this.Enter is not null && this.On == Trigger.Load) {
+				builder.AddMarkupContent(0, LoadHidden);
+			}
+
+			builder.OpenElement(1, this.Tag);
+			builder.AddMultipleAttributes(2, this.AdditionalAttributes);
 
 			if (this.Enter is not null) {
-				builder.AddAttribute(2, "data-bm-enter", this.Enter.Describe(this.Duration, this.Delay, this.Stagger, this.Easing));
-				builder.AddAttribute(3, "data-bm-on", this.On switch {
+				builder.AddAttribute(3, "data-bm-enter", this.Enter.Describe(this.Duration, this.Delay, this.Stagger, this.Easing));
+				builder.AddAttribute(4, "data-bm-on", this.On switch {
 					Trigger.Load => "load",
 					Trigger.Scroll => "scroll",
 					_ => "view",
@@ -193,17 +201,17 @@ namespace Blazorify.Motion {
 			}
 
 			if (this.Hover is not null) {
-				builder.AddAttribute(4, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(5, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
 			}
 
 			if (this.Press is not null) {
-				builder.AddAttribute(5, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(6, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
 			}
 
-			builder.AddElementReferenceCapture(6, r => {
+			builder.AddElementReferenceCapture(7, r => {
 				this.element = r;
 			});
-			builder.AddContent(7, this.ChildContent);
+			builder.AddContent(8, this.ChildContent);
 			builder.CloseElement();
 		}
 	}

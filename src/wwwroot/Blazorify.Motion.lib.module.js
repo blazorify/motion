@@ -10,6 +10,7 @@
 const selector = '[data-bm-enter], [data-bm-hover], [data-bm-press]';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const waiting = new WeakMap();
+const entrances = new WeakMap();
 
 const viewObserver = new IntersectionObserver(entries => {
 	for (const entry of entries) {
@@ -72,7 +73,7 @@ function prepare(element) {
 
 	const targets = motion.stagger > 0 ? [...element.children] : [element];
 
-	return targets.map((target, index) => {
+	const animations = targets.map((target, index) => {
 		// fill: backwards holds the first frame through the delay and while paused; once finished, the element
 		// returns to its own style, which is where every preset ends.
 		const animation = target.animate(keyframes, {
@@ -86,6 +87,10 @@ function prepare(element) {
 
 		return animation;
 	});
+
+	entrances.set(element, animations);
+
+	return animations;
 }
 
 // A hover or press state is one animation the element keeps, played forward and back as the state comes and goes.
@@ -222,6 +227,60 @@ function arrive(element, initial) {
 	viewObserver.observe(element);
 }
 
+// Where an element's entrance stood when it left the page: waiting to be seen, part way through, or done.
+function standing(element) {
+	if (waiting.has(element)) {
+		return { waiting: true };
+	}
+
+	const times = (entrances.get(element) ?? []).map(a => {
+		return a.playState === 'running' ? a.currentTime : null;
+	});
+
+	return { times: times.some(t => t !== null) ? times : null };
+}
+
+// An interactive page swaps its prerendered markup for its own copy, which would play every entrance a second
+// time. The copy picks up where the prerendered element stood instead.
+function resume(element, previous) {
+	element.dataset.bmState = 'seen';
+	bind(element);
+
+	if (!element.dataset.bmEnter) {
+		return;
+	}
+
+	if (element.dataset.bmOn === 'scroll') {
+		follow(element);
+		return;
+	}
+
+	if (previous.waiting) {
+		waiting.set(element, prepare(element));
+		viewObserver.observe(element);
+		return;
+	}
+
+	if (previous.times !== null) {
+		prepare(element).forEach((animation, index) => {
+			animation.currentTime = previous.times[index] ?? 0;
+			animation.play();
+		});
+	}
+}
+
+function signature(element) {
+	return [element.tagName, element.dataset.bmEnter, element.dataset.bmOn, element.dataset.bmHover, element.dataset.bmPress].join('|');
+}
+
+function within(node) {
+	if (node.nodeType !== Node.ELEMENT_NODE) {
+		return [];
+	}
+
+	return node.matches(selector) ? [node, ...node.querySelectorAll(selector)] : [...node.querySelectorAll(selector)];
+}
+
 function scan(node, initial) {
 	if (node.nodeType !== Node.ELEMENT_NODE) {
 		return;
@@ -260,12 +319,32 @@ function start() {
 	scan(document.documentElement, true);
 
 	new MutationObserver(mutations => {
+		const gone = [];
+
 		for (const mutation of mutations) {
 			for (const node of mutation.removedNodes) {
+				for (const element of within(node)) {
+					if (element.dataset.bmState) {
+						gone.push({ signature: signature(element), standing: standing(element) });
+					}
+				}
+
 				forget(node);
 			}
+		}
 
+		for (const mutation of mutations) {
 			for (const node of mutation.addedNodes) {
+				for (const element of within(node)) {
+					const index = element.dataset.bmState ? -1 : gone.findIndex(g => {
+						return g.signature === signature(element);
+					});
+
+					if (index >= 0) {
+						resume(element, gone.splice(index, 1)[0].standing);
+					}
+				}
+
 				scan(node, false);
 			}
 		}

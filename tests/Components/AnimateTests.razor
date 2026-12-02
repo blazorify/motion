@@ -178,6 +178,30 @@
 	}
 
 	/// <summary>
+	/// A Load entrance on the first screen was painted in place, then hidden by the script and played: a blink. A
+	/// rule beside it keeps it hidden until the script reaches it, only where scripts run.
+	/// </summary>
+	[Fact]
+	public void Animate_OnLoad_HidesUntilTheScriptArrives() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp" On="Trigger.Load">Hello</Animate>);
+
+		var style = cut.Find("style").TextContent;
+
+		Assert.Contains("@media (scripting: enabled)", style);
+		Assert.Contains("[data-bm-on=\"load\"]:not([data-bm-state])", style);
+	}
+
+	/// <summary>
+	/// Entrances on view are left alone while on the first screen, so nothing hides them.
+	/// </summary>
+	[Fact]
+	public void Animate_OnView_HidesNothing() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp">Hello</Animate>);
+
+		Assert.Empty(cut.FindAll("style"));
+	}
+
+	/// <summary>
 	/// Hidden, shown and hidden again faster than the script answers: the first exit comes back stopped while the
 	/// second is still playing, and the stopped one must not remove the element under it.
 	/// </summary>

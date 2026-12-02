@@ -26,7 +26,59 @@ namespace Blazorify.Motion.Tests.Browser {
 			var page = await this.Open(engine, "/static", new() { JavaScriptEnabled = false });
 
 			Assert.Equal("1", await Opacity(page, "#load"));
+			Assert.Equal("visible", await Visibility(page, "#load"));
 			Assert.Equal("1", await Opacity(page, "#below"));
+		}
+
+		/// <summary>
+		/// A load entrance on the first screen is never painted before the script reaches it. It was: shown, hidden by
+		/// the script and faded back in, a blink at the top of the page.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Load_IsNotShownBeforeItPlays(String engine) {
+			var page = await this.Open(engine, "/static", new(), """
+				window.shownEarly = false;
+				const look = () => {
+					const element = document.getElementById('load');
+					if (element && !element.dataset.bmState && getComputedStyle(element).visibility === 'visible') {
+						window.shownEarly = true;
+					}
+					if (!element || !element.dataset.bmState) {
+						requestAnimationFrame(look);
+					}
+				};
+				requestAnimationFrame(look);
+				""");
+
+			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
+
+			Assert.False(await page.EvaluateAsync<Boolean>("window.shownEarly"), "The element was painted before it played.");
+		}
+
+		/// <summary>
+		/// Should the script never arrive, a hidden load entrance shows after a few seconds anyway: content is never
+		/// lost to a failed download.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Load_WithoutTheScript_ShowsAfterAWhile(String engine) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+
+			await page.RouteAsync("**/Blazorify.Motion.*lib.module.js", route => {
+				return route.AbortAsync();
+			});
+			await page.GotoAsync($"{this.host.BaseUrl}/static");
+
+			Assert.Equal("hidden", await Visibility(page, "#load"));
+
+			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#load')).visibility === 'visible'", null, new() { Timeout = 5000 });
 		}
 
 		/// <summary>
@@ -295,6 +347,52 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.Equal("running", await PlayState(page, "#card"));
 		}
 
+		/// <summary>
+		/// An interactive page swaps its prerendered markup for its own copy. The entrance already playing carries on
+		/// instead of starting over, and an element left alone on the first screen stays alone, rather than both
+		/// playing a second time as the page turns interactive.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Prerendered_TurningInteractive_DoesNotReplay(String engine) {
+			var page = await this.Open(engine, "/interactive", new(), """
+				window.swapped = false;
+				window.dropped = false;
+				window.greeted = false;
+				let last = null;
+				let highest = 0;
+				const look = () => {
+					const leaving = document.getElementById('leaving');
+					const greeting = document.getElementById('greeting');
+					// Before the script reaches it the element is hidden, and its opacity says nothing.
+					if (leaving && leaving.dataset.bmState) {
+						if (last && leaving !== last) {
+							window.swapped = true;
+						}
+						last = leaving;
+						const opacity = Number(getComputedStyle(leaving).opacity);
+						if (opacity < highest - 0.05) {
+							window.dropped = true;
+						}
+						highest = Math.max(highest, opacity);
+					}
+					if (greeting && greeting.getAnimations().length > 0) {
+						window.greeted = true;
+					}
+					requestAnimationFrame(look);
+				};
+				requestAnimationFrame(look);
+				""");
+
+			await page.WaitForFunctionAsync("window.swapped");
+			await page.WaitForTimeoutAsync(500);
+
+			Assert.False(await page.EvaluateAsync<Boolean>("window.dropped"), "The entrance started over.");
+			Assert.False(await page.EvaluateAsync<Boolean>("window.greeted"), "The element in view played.");
+		}
+
 		private async Task<IPage> OpenInteractive(String engine) {
 			var page = await this.Open(engine, "/interactive", new());
 
@@ -308,10 +406,14 @@ namespace Blazorify.Motion.Tests.Browser {
 			return page;
 		}
 
-		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options) {
+		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options, String? watch = null) {
 			var browser = await this.host.Browser(engine);
 			var context = await browser.NewContextAsync(options);
 			var page = await context.NewPageAsync();
+
+			if (watch is not null) {
+				await page.AddInitScriptAsync(watch);
+			}
 
 			await page.GotoAsync($"{this.host.BaseUrl}{path}");
 
@@ -320,6 +422,10 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		private static Task<String> Opacity(IPage page, String selector) {
 			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).opacity");
+		}
+
+		private static Task<String> Visibility(IPage page, String selector) {
+			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).visibility");
 		}
 
 		private static Task<String> PlayState(IPage page, String selector) {
