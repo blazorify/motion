@@ -39,3 +39,7 @@ dist/
 
 # Custom
 Properties/
+
+# Dot folders belong to this machine
+.*/
+!.github/
