@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Blazorify.Motion {
 	/// <summary>
@@ -13,6 +15,10 @@ namespace Blazorify.Motion {
 	/// values can be extended safely.
 	/// </remarks>
 	public sealed class Keyframes {
+		private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) {
+			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+		};
+
 		private readonly Frame[] frames;
 
 		/// <summary>
@@ -79,6 +85,15 @@ namespace Blazorify.Motion {
 			})]);
 		}
 
+		/// <summary>
+		/// The animation as the JSON the script reads: these keyframes with their timing.
+		/// </summary>
+		internal String Describe(Int32 duration, Int32 delay, Int32 stagger, Easing easing) {
+			return JsonSerializer.Serialize(new Motion(this.frames, duration, delay, stagger, easing.ToString()), Json);
+		}
+
 		internal sealed record Frame(Double Offset, Double? Opacity, String? Transform);
+
+		private sealed record Motion(Frame[] Keyframes, Int32 Duration, Int32 Delay, Int32 Stagger, String Easing);
 	}
 }

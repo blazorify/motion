@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.JSInterop;
 
 namespace Blazorify.Motion {
 	/// <summary>
@@ -16,9 +15,27 @@ namespace Blazorify.Motion {
 	/// while it plays. Without the script the content simply shows.
 	/// </remarks>
 	public sealed class Animate : ComponentBase {
-		private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) {
-			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-		};
+		// Hover and press answer the visitor's hand, so they are short enough never to feel late.
+		private const Int32 HoverDuration = 200;
+		private const Int32 PressDuration = 120;
+
+		// Painted before the script arrives, a Load entrance would show, vanish and play. Only where scripts run, and
+		// revealed after three seconds should the script never come, so content is never lost to a failed load.
+		private const String LoadHidden = "<style>@media (scripting: enabled) { [data-bm-on=\"load\"]:not([data-bm-state]) { visibility: hidden; animation: bm-reveal 0s 3s forwards; } } @keyframes bm-reveal { to { visibility: visible; } }</style>";
+
+		private readonly MotionScript script;
+		private ElementReference element;
+		private Boolean rendered;
+		private Boolean exiting;
+		private Boolean exitPending;
+		private Boolean settlePending;
+
+		/// <summary>
+		/// Creates the component; Blazor supplies the JavaScript runtime.
+		/// </summary>
+		public Animate(IJSRuntime js) {
+			this.script = new MotionScript(js);
+		}
 
 		/// <summary>
 		/// The animation played as the element arrives, such as <see cref="Preset.FadeUp" />.
@@ -39,7 +56,35 @@ namespace Blazorify.Motion {
 		public String Tag { get; set; } = "div";
 
 		/// <summary>
-		/// How long the animation runs, in milliseconds.
+		/// The state the element moves to while the pointer is over it or it has keyboard focus, such as
+		/// <see cref="Preset.Lift" />. Leaving plays it back.
+		/// </summary>
+		[Parameter]
+		public Keyframes? Hover { get; set; }
+
+		/// <summary>
+		/// The state the element moves to while it is pressed, by pointer or with Enter or Space, such as
+		/// <see cref="Preset.Push" />. Letting go plays it back.
+		/// </summary>
+		[Parameter]
+		public Keyframes? Press { get; set; }
+
+		/// <summary>
+		/// Whether the element is on the page. Set to false, it plays <see cref="Exit" /> and is then removed; set
+		/// back to true, it arrives again with <see cref="Enter" />. The default is true.
+		/// </summary>
+		[Parameter]
+		public Boolean Show { get; set; } = true;
+
+		/// <summary>
+		/// The animation played before the element is removed, such as <see cref="Preset.FadeDown" />. Exits need an
+		/// interactive page; on a static one a hidden element is simply not rendered.
+		/// </summary>
+		[Parameter]
+		public Keyframes? Exit { get; set; }
+
+		/// <summary>
+		/// How long the entrance and the exit run, in milliseconds.
 		/// </summary>
 		[Parameter]
 		public Int32 Duration { get; set; } = 600;
@@ -75,32 +120,91 @@ namespace Blazorify.Motion {
 		[Parameter(CaptureUnmatchedValues = true)]
 		public IReadOnlyDictionary<String, Object>? AdditionalAttributes { get; set; }
 
-		/// <inheritdoc />
-		protected override void BuildRenderTree(RenderTreeBuilder builder) {
-			builder.OpenElement(0, this.Tag);
-			builder.AddMultipleAttributes(1, this.AdditionalAttributes);
+		/// <summary>
+		/// Plays the keyframes once on the element and returns when they end, such as <see cref="Preset.Shake" /> on
+		/// a form sent with errors. Needs an interactive page. Under reduced motion only their fade plays, or nothing.
+		/// </summary>
+		public Task Play(Keyframes keyframes, Int32 duration = 600, Easing? easing = null) {
+			ArgumentNullException.ThrowIfNull(keyframes);
 
-			if (this.Enter is not null) {
-				var motion = new Motion(
-					[.. this.Enter.Frames.Select(f => {
-						return new Frame(f.Offset, f.Opacity, f.Transform);
-					})],
-					this.Duration,
-					this.Delay,
-					this.Stagger,
-					this.Easing.ToString()
-				);
-
-				builder.AddAttribute(2, "data-bm-enter", JsonSerializer.Serialize(motion, Json));
-				builder.AddAttribute(3, "data-bm-on", this.On == Trigger.Load ? "load" : "view");
-			}
-
-			builder.AddContent(4, this.ChildContent);
-			builder.CloseElement();
+			return this.script.Play(this.element, keyframes.Describe(duration, 0, 0, easing ?? Easing.EaseOut));
 		}
 
-		private sealed record Motion(Frame[] Keyframes, Int32 Duration, Int32 Delay, Int32 Stagger, String Easing);
+		/// <inheritdoc />
+		protected override void OnParametersSet() {
+			if (this.Show) {
+				// Shown again while leaving: the exit is stopped, or the element would stay at its last frame.
+				this.settlePending = this.exiting;
+				this.exiting = false;
+				this.exitPending = false;
+				this.rendered = true;
+			} else if (this.rendered && !this.exiting) {
+				if (this.Exit is not null && this.RendererInfo.IsInteractive) {
+					this.exiting = true;
+					this.exitPending = true;
+				} else {
+					this.rendered = false;
+				}
+			}
+		}
 
-		private sealed record Frame(Double Offset, Double? Opacity, String? Transform);
+		/// <inheritdoc />
+		protected override async Task OnAfterRenderAsync(Boolean firstRender) {
+			if (this.settlePending) {
+				this.settlePending = false;
+
+				await this.script.Settle(this.element);
+			}
+
+			if (this.exitPending) {
+				this.exitPending = false;
+
+				var ended = await this.script.Exit(this.element, this.Exit!.Describe(this.Duration, 0, 0, this.Easing));
+
+				// Shown again meanwhile, the element stays; only an exit that ran to its end removes it.
+				if (ended && this.exiting) {
+					this.exiting = false;
+					this.rendered = false;
+					this.StateHasChanged();
+				}
+			}
+		}
+
+		/// <inheritdoc />
+		protected override void BuildRenderTree(RenderTreeBuilder builder) {
+			if (!this.rendered) {
+				return;
+			}
+
+			if (this.Enter is not null && this.On == Trigger.Load) {
+				builder.AddMarkupContent(0, LoadHidden);
+			}
+
+			builder.OpenElement(1, this.Tag);
+			builder.AddMultipleAttributes(2, this.AdditionalAttributes);
+
+			if (this.Enter is not null) {
+				builder.AddAttribute(3, "data-bm-enter", this.Enter.Describe(this.Duration, this.Delay, this.Stagger, this.Easing));
+				builder.AddAttribute(4, "data-bm-on", this.On switch {
+					Trigger.Load => "load",
+					Trigger.Scroll => "scroll",
+					_ => "view",
+				});
+			}
+
+			if (this.Hover is not null) {
+				builder.AddAttribute(5, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
+			}
+
+			if (this.Press is not null) {
+				builder.AddAttribute(6, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
+			}
+
+			builder.AddElementReferenceCapture(7, r => {
+				this.element = r;
+			});
+			builder.AddContent(8, this.ChildContent);
+			builder.CloseElement();
+		}
 	}
 }

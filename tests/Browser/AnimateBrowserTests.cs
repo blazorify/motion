@@ -26,7 +26,59 @@ namespace Blazorify.Motion.Tests.Browser {
 			var page = await this.Open(engine, "/static", new() { JavaScriptEnabled = false });
 
 			Assert.Equal("1", await Opacity(page, "#load"));
+			Assert.Equal("visible", await Visibility(page, "#load"));
 			Assert.Equal("1", await Opacity(page, "#below"));
+		}
+
+		/// <summary>
+		/// A load entrance on the first screen is never painted before the script reaches it. It was: shown, hidden by
+		/// the script and faded back in, a blink at the top of the page.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Load_IsNotShownBeforeItPlays(String engine) {
+			var page = await this.Open(engine, "/static", new(), """
+				window.shownEarly = false;
+				const look = () => {
+					const element = document.getElementById('load');
+					if (element && !element.dataset.bmState && getComputedStyle(element).visibility === 'visible') {
+						window.shownEarly = true;
+					}
+					if (!element || !element.dataset.bmState) {
+						requestAnimationFrame(look);
+					}
+				};
+				requestAnimationFrame(look);
+				""");
+
+			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
+
+			Assert.False(await page.EvaluateAsync<Boolean>("window.shownEarly"), "The element was painted before it played.");
+		}
+
+		/// <summary>
+		/// Should the script never arrive, a hidden load entrance shows after a few seconds anyway: content is never
+		/// lost to a failed download.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Load_WithoutTheScript_ShowsAfterAWhile(String engine) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+
+			await page.RouteAsync("**/Blazorify.Motion.*lib.module.js", route => {
+				return route.AbortAsync();
+			});
+			await page.GotoAsync($"{this.host.BaseUrl}/static");
+
+			Assert.Equal("hidden", await Visibility(page, "#load"));
+
+			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#load')).visibility === 'visible'", null, new() { Timeout = 5000 });
 		}
 
 		/// <summary>
@@ -127,24 +179,271 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Interactive_AddedElement_Plays(String engine) {
-			var page = await this.Open(engine, "/interactive", new());
-
-			// A click before the circuit connects is lost, and nothing on the page says when it has, so click until
-			// the element arrives.
-			for (var attempt = 0; await page.Locator("#added").CountAsync() == 0 && attempt < 50; attempt++) {
-				await page.Locator("#show").ClickAsync();
-				await page.WaitForTimeoutAsync(200);
-			}
+			var page = await this.OpenInteractive(engine);
 
 			await page.WaitForFunctionAsync("document.querySelector('#added')?.getAnimations().length > 0");
 
 			Assert.Equal("running", await PlayState(page, "#added"));
 		}
 
-		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options) {
+		/// <summary>
+		/// Hovering plays the hover state forward and leaving plays it back, on one animation the element keeps:
+		/// creating one per pointer event would pile them up on a busy page.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Hover_PlaysForwardAndBack(String engine) {
+			var page = await this.Open(engine, "/hover", new());
+
+			await page.WaitForFunctionAsync("document.querySelector('#lift').dataset.bmState === 'seen'");
+			await page.Locator("#lift").HoverAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#lift').getAnimations()[0]?.playbackRate === 1");
+			await page.Mouse.MoveAsync(0, 0);
+			await page.WaitForFunctionAsync("document.querySelector('#lift').getAnimations()[0].playbackRate === -1");
+			await page.Locator("#lift").HoverAsync();
+
+			Assert.Equal(1, await page.EvaluateAsync<Int32>("document.querySelector('#lift').getAnimations().length"));
+		}
+
+		/// <summary>
+		/// Pressing plays the press state, from the keyboard as well as the pointer, and letting go plays it back.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Press_PlaysWhileHeld(String engine) {
+			var page = await this.Open(engine, "/hover", new());
+
+			await page.WaitForFunctionAsync("document.querySelector('#push').dataset.bmState === 'seen'");
+			await page.Locator("#push").HoverAsync();
+			await page.Mouse.DownAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#push').getAnimations()[0]?.playbackRate === 1");
+			await page.Mouse.UpAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#push').getAnimations()[0].playbackRate === -1");
+
+			await page.Locator("#push").FocusAsync();
+			await page.Keyboard.DownAsync("Space");
+			await page.WaitForFunctionAsync("document.querySelector('#push').getAnimations()[0].playbackRate === 1");
+			await page.Keyboard.UpAsync("Space");
+			await page.WaitForFunctionAsync("document.querySelector('#push').getAnimations()[0].playbackRate === -1");
+		}
+
+		/// <summary>
+		/// Under reduced motion a hover state that only moves does nothing at all.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Hover_UnderReducedMotion_DoesNotMove(String engine) {
+			var page = await this.Open(engine, "/hover", new() { ReducedMotion = ReducedMotion.Reduce });
+
+			await page.WaitForFunctionAsync("document.querySelector('#lift').dataset.bmState === 'seen'");
+			await page.Locator("#lift").HoverAsync();
+			await page.WaitForTimeoutAsync(300);
+
+			Assert.Equal(0, await page.EvaluateAsync<Int32>("document.querySelector('#lift').getAnimations().length"));
+		}
+
+		/// <summary>
+		/// A scroll animation's progress follows the element across the viewport: further along as the page scrolls
+		/// down, back again as it scrolls up.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Scroll_FollowsTheScrollPosition(String engine) {
+			var page = await this.Open(engine, "/scroll", new());
+			var progress = "document.querySelector('#scrolled').getAnimations()[0].effect.getComputedTiming().progress";
+
+			await page.WaitForFunctionAsync("document.querySelector('#scrolled').getAnimations().length > 0");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#scrolled').offsetTop - window.innerHeight * 0.8)");
+			await page.WaitForTimeoutAsync(200);
+			var early = await page.EvaluateAsync<Double>(progress);
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#scrolled').offsetTop - window.innerHeight * 0.3)");
+			await page.WaitForTimeoutAsync(200);
+			var later = await page.EvaluateAsync<Double>(progress);
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#scrolled').offsetTop - window.innerHeight * 0.8)");
+			await page.WaitForTimeoutAsync(200);
+			var back = await page.EvaluateAsync<Double>(progress);
+
+			Assert.True(later > early, $"Progress went from {early} to {later} scrolling down.");
+			Assert.Equal(early, back, 0.02);
+		}
+
+		/// <summary>
+		/// Hidden with an exit, the element stays on the page while the exit plays, and is removed once it ends.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Exit_PlaysBeforeTheElementIsRemoved(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().some(a => a.effect.getComputedTiming().fill === 'forwards')");
+
+			Assert.Equal("running", await PlayState(page, "#leaving"));
+
+			await page.WaitForFunctionAsync("document.querySelector('#leaving') === null");
+		}
+
+		/// <summary>
+		/// Shown again while its exit is playing, the element stays and ends fully visible, not stuck half faded.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Exit_ShownAgainMidway_StaysVisible(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().some(a => a.effect.getComputedTiming().fill === 'forwards')");
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().every(a => a.effect.getComputedTiming().fill !== 'forwards')");
+			await page.WaitForTimeoutAsync(1200);
+
+			Assert.Equal("1", await Opacity(page, "#leaving"));
+		}
+
+		/// <summary>
+		/// Play on a component reference runs the animation on that component's element.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Play_FromAReference_Animates(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.Locator("#shake").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#form').getAnimations().length > 0");
+
+			Assert.Equal("running", await PlayState(page, "#form"));
+		}
+
+		/// <summary>
+		/// The injected service animates any element a page holds a reference to.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Play_FromTheService_Animates(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.Locator("#pulse").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#card').getAnimations().length > 0");
+
+			Assert.Equal("running", await PlayState(page, "#card"));
+		}
+
+		/// <summary>
+		/// An interactive page swaps its prerendered markup for its own copy. The entrance already playing carries on
+		/// instead of starting over, and an element left alone on the first screen stays alone, rather than both
+		/// playing a second time as the page turns interactive.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Prerendered_TurningInteractive_DoesNotReplay(String engine) {
+			var page = await this.Open(engine, "/interactive", new(), """
+				window.swapped = false;
+				window.dropped = false;
+				window.greeted = false;
+				let last = null;
+				let highest = 0;
+				const look = () => {
+					const leaving = document.getElementById('leaving');
+					const greeting = document.getElementById('greeting');
+					// Before the script reaches it the element is hidden, and its opacity says nothing.
+					if (leaving && leaving.dataset.bmState) {
+						if (last && leaving !== last) {
+							window.swapped = true;
+						}
+						last = leaving;
+						const opacity = Number(getComputedStyle(leaving).opacity);
+						if (opacity < highest - 0.05) {
+							window.dropped = true;
+						}
+						highest = Math.max(highest, opacity);
+					}
+					if (greeting && greeting.getAnimations().length > 0) {
+						window.greeted = true;
+					}
+					requestAnimationFrame(look);
+				};
+				requestAnimationFrame(look);
+				""");
+
+			await page.WaitForFunctionAsync("window.swapped");
+			await page.WaitForTimeoutAsync(500);
+
+			Assert.False(await page.EvaluateAsync<Boolean>("window.dropped"), "The entrance started over.");
+			Assert.False(await page.EvaluateAsync<Boolean>("window.greeted"), "The element in view played.");
+		}
+
+		/// <summary>
+		/// The script is downloaded once. C# importing it by its plain path while Blazor loaded it by its fingerprinted
+		/// one fetched it twice, and ran two copies that shared nothing.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Play_FromCSharp_UsesTheScriptAlreadyLoaded(String engine) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+			var downloads = 0;
+
+			page.Request += (_, request) => {
+				if (request.Url.Contains("Blazorify.Motion") && request.Url.EndsWith("lib.module.js")) {
+					downloads++;
+				}
+			};
+			await page.GotoAsync($"{this.host.BaseUrl}/interactive");
+
+			for (var attempt = 0; await page.EvaluateAsync<Int32>("document.querySelector('#form').getAnimations().length") == 0 && attempt < 50; attempt++) {
+				await page.Locator("#shake").ClickAsync();
+				await page.WaitForTimeoutAsync(200);
+			}
+
+			Assert.Equal("running", await PlayState(page, "#form"));
+			Assert.Equal(1, downloads);
+		}
+
+		private async Task<IPage> OpenInteractive(String engine) {
+			var page = await this.Open(engine, "/interactive", new());
+
+			// A click before the circuit connects is lost, and nothing on the page says when it has, so the first
+			// button, which reveals an element, is clicked until it does.
+			for (var attempt = 0; await page.Locator("#added").CountAsync() == 0 && attempt < 50; attempt++) {
+				await page.Locator("#show").ClickAsync();
+				await page.WaitForTimeoutAsync(200);
+			}
+
+			return page;
+		}
+
+		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options, String? watch = null) {
 			var browser = await this.host.Browser(engine);
 			var context = await browser.NewContextAsync(options);
 			var page = await context.NewPageAsync();
+
+			if (watch is not null) {
+				await page.AddInitScriptAsync(watch);
+			}
 
 			await page.GotoAsync($"{this.host.BaseUrl}{path}");
 
@@ -153,6 +452,10 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		private static Task<String> Opacity(IPage page, String selector) {
 			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).opacity");
+		}
+
+		private static Task<String> Visibility(IPage page, String selector) {
+			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).visibility");
 		}
 
 		private static Task<String> PlayState(IPage page, String selector) {

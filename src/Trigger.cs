@@ -13,5 +13,12 @@ namespace Blazorify.Motion {
 		/// As soon as the element is on the page.
 		/// </summary>
 		Load,
+
+		/// <summary>
+		/// Follows the scroll position: the animation runs from its start to its end as the element crosses the
+		/// viewport, and back as the visitor scrolls up. Its duration and easing are not used. In a browser without
+		/// scroll timelines the element simply shows.
+		/// </summary>
+		Scroll,
 	}
 }
