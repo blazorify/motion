@@ -101,8 +101,6 @@
 		Assert.False(element.HasAttribute("data-bm-enter"));
 	}
 
-	private const String Script = "./_content/Blazorify.Motion/Blazorify.Motion.lib.module.js";
-
 	/// <summary>
 	/// Hiding an element with an exit keeps it on the page until the exit has played, then removes it. Blazor would
 	/// otherwise remove it at once, before anything could be seen leaving.
@@ -110,7 +108,7 @@
 	[Fact]
 	public void Animate_HiddenWithExit_StaysUntilTheExitEnds() {
 		this.SetRendererInfo(new RendererInfo("Server", true));
-		var exit = this.JSInterop.SetupModule(Script).Setup<Boolean>("exit", _ => {
+		var exit = this.JSInterop.Setup<Boolean>("blazorifyMotion.exit", _ => {
 			return true;
 		});
 		var cut = this.Render<Animate>(p => {
@@ -154,11 +152,11 @@
 	[Fact]
 	public void Animate_ShownAgainDuringExit_StaysAndStopsTheExit() {
 		this.SetRendererInfo(new RendererInfo("Server", true));
-		var module = this.JSInterop.SetupModule(Script);
-		var exit = module.Setup<Boolean>("exit", _ => {
+		var js = this.JSInterop;
+		var exit = js.Setup<Boolean>("blazorifyMotion.exit", _ => {
 			return true;
 		});
-		module.SetupVoid("settle", _ => {
+		js.SetupVoid("blazorifyMotion.settle", _ => {
 			return true;
 		}).SetVoidResult();
 		var cut = this.Render<Animate>(p => {
@@ -173,7 +171,7 @@
 		});
 		exit.SetResult(false);
 
-		module.VerifyInvoke("settle");
+		js.VerifyInvoke("blazorifyMotion.settle");
 		Assert.Equal("Saved", cut.Find("div").TextContent);
 	}
 
@@ -208,11 +206,11 @@
 	[Fact]
 	public async Task Animate_HiddenAgainBeforeAStoppedExitAnswers_StaysForTheNewExit() {
 		this.SetRendererInfo(new RendererInfo("Server", true));
-		var module = this.JSInterop.SetupModule(Script);
-		var exit = module.Setup<Boolean>("exit", _ => {
+		var js = this.JSInterop;
+		var exit = js.Setup<Boolean>("blazorifyMotion.exit", _ => {
 			return true;
 		});
-		module.SetupVoid("settle", _ => {
+		js.SetupVoid("blazorifyMotion.settle", _ => {
 			return true;
 		}).SetVoidResult();
 		var cut = this.Render<Animate>(p => {
@@ -250,8 +248,8 @@
 	[Fact]
 	public async Task Animate_Play_HandsTheAnimationToTheScript() {
 		this.SetRendererInfo(new RendererInfo("Server", true));
-		var module = this.JSInterop.SetupModule(Script);
-		module.SetupVoid("play", _ => {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.play", _ => {
 			return true;
 		}).SetVoidResult();
 		var cut = this.Render<Animate>(p => {
@@ -262,7 +260,7 @@
 			return cut.Instance.Play(Preset.Shake, duration: 400);
 		});
 
-		var json = JsonDocument.Parse(module.VerifyInvoke("play").Arguments[1]!.ToString()!).RootElement;
+		var json = JsonDocument.Parse(js.VerifyInvoke("blazorifyMotion.play").Arguments[1]!.ToString()!).RootElement;
 
 		Assert.Equal(400, json.GetProperty("duration").GetInt32());
 		Assert.Equal(6, json.GetProperty("keyframes").GetArrayLength());

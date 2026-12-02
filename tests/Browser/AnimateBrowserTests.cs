@@ -393,6 +393,36 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.False(await page.EvaluateAsync<Boolean>("window.greeted"), "The element in view played.");
 		}
 
+		/// <summary>
+		/// The script is downloaded once. C# importing it by its plain path while Blazor loaded it by its fingerprinted
+		/// one fetched it twice, and ran two copies that shared nothing.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Play_FromCSharp_UsesTheScriptAlreadyLoaded(String engine) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+			var downloads = 0;
+
+			page.Request += (_, request) => {
+				if (request.Url.Contains("Blazorify.Motion") && request.Url.EndsWith("lib.module.js")) {
+					downloads++;
+				}
+			};
+			await page.GotoAsync($"{this.host.BaseUrl}/interactive");
+
+			for (var attempt = 0; await page.EvaluateAsync<Int32>("document.querySelector('#form').getAnimations().length") == 0 && attempt < 50; attempt++) {
+				await page.Locator("#shake").ClickAsync();
+				await page.WaitForTimeoutAsync(200);
+			}
+
+			Assert.Equal("running", await PlayState(page, "#form"));
+			Assert.Equal(1, downloads);
+		}
+
 		private async Task<IPage> OpenInteractive(String engine) {
 			var page = await this.Open(engine, "/interactive", new());
 

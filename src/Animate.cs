@@ -14,7 +14,7 @@ namespace Blazorify.Motion {
 	/// own engine, so it works the same on static, Server and WebAssembly pages and nothing crosses the connection
 	/// while it plays. Without the script the content simply shows.
 	/// </remarks>
-	public sealed class Animate : ComponentBase, IAsyncDisposable {
+	public sealed class Animate : ComponentBase {
 		// Hover and press answer the visitor's hand, so they are short enough never to feel late.
 		private const Int32 HoverDuration = 200;
 		private const Int32 PressDuration = 120;
@@ -131,11 +131,6 @@ namespace Blazorify.Motion {
 		}
 
 		/// <inheritdoc />
-		public ValueTask DisposeAsync() {
-			return this.script.DisposeAsync();
-		}
-
-		/// <inheritdoc />
 		protected override void OnParametersSet() {
 			if (this.Show) {
 				// Shown again while leaving: the exit is stopped, or the element would stay at its last frame.
@@ -158,16 +153,13 @@ namespace Blazorify.Motion {
 			if (this.settlePending) {
 				this.settlePending = false;
 
-				var module = await this.script.Module();
-
-				await module.InvokeVoidAsync("settle", this.element);
+				await this.script.Settle(this.element);
 			}
 
 			if (this.exitPending) {
 				this.exitPending = false;
 
-				var module = await this.script.Module();
-				var ended = await module.InvokeAsync<Boolean>("exit", this.element, this.Exit!.Describe(this.Duration, 0, 0, this.Easing));
+				var ended = await this.script.Exit(this.element, this.Exit!.Describe(this.Duration, 0, 0, this.Easing));
 
 				// Shown again meanwhile, the element stays; only an exit that ran to its end removes it.
 				if (ended && this.exiting) {

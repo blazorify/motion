@@ -5,7 +5,7 @@ using Microsoft.JSInterop;
 
 namespace Blazorify.Motion {
 	/// <inheritdoc />
-	internal sealed class MotionPlayer : IMotion, IAsyncDisposable {
+	internal sealed class MotionPlayer : IMotion {
 		private readonly MotionScript script;
 
 		public MotionPlayer(IJSRuntime js) {
@@ -17,10 +17,6 @@ namespace Blazorify.Motion {
 			ArgumentNullException.ThrowIfNull(keyframes);
 
 			return this.script.Play(element, keyframes.Describe(duration, 0, 0, easing ?? Easing.EaseOut));
-		}
-
-		public ValueTask DisposeAsync() {
-			return this.script.DisposeAsync();
 		}
 	}
 }

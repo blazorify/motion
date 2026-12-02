@@ -400,6 +400,9 @@ export function settle(element) {
 	exits.get(element)?.cancel();
 }
 
+// C# calls through this rather than importing the script itself, which would fetch and run a second copy.
+globalThis.blazorifyMotion = { play, exit, settle };
+
 // Blazor Web App (blazor.web.js)
 export function afterWebStarted() {
 	start();

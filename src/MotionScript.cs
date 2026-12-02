@@ -5,14 +5,12 @@ using Microsoft.JSInterop;
 
 namespace Blazorify.Motion {
 	/// <summary>
-	/// The package's script, imported on first use, for the animations C# starts: exits and plays from code.
-	/// Everything else the script finds in the markup by itself.
+	/// The animations C# starts: exits and plays from code. They go to the copy of the script Blazor already loaded
+	/// as an initializer, which publishes itself as <c>blazorifyMotion</c>; importing it again would fetch a second
+	/// copy that shares nothing with the first.
 	/// </summary>
-	internal sealed class MotionScript : IAsyncDisposable {
-		private const String Path = "./_content/Blazorify.Motion/Blazorify.Motion.lib.module.js";
-
+	internal sealed class MotionScript {
 		private readonly IJSRuntime js;
-		private Task<IJSObjectReference>? module;
 
 		public MotionScript(IJSRuntime js) {
 			this.js = js;
@@ -22,32 +20,21 @@ namespace Blazorify.Motion {
 		/// Plays an animation once and returns when it ends.
 		/// </summary>
 		public async Task Play(ElementReference element, String motion) {
-			var module = await this.Module().ConfigureAwait(false);
-
-			await module.InvokeVoidAsync("play", element, motion).ConfigureAwait(false);
-		}
-
-		public async ValueTask DisposeAsync() {
-			if (this.module is null) {
-				return;
-			}
-
-			try {
-				var module = await this.module.ConfigureAwait(false);
-
-				await module.DisposeAsync().ConfigureAwait(false);
-			} catch (JSDisconnectedException) {
-				// The circuit is already gone, and the module with it.
-			}
+			await this.js.InvokeVoidAsync("blazorifyMotion.play", element, motion).ConfigureAwait(false);
 		}
 
 		/// <summary>
-		/// The imported script, for calls only one component makes.
+		/// Plays an exit and holds its last frame. Returns false when it was stopped before the end.
 		/// </summary>
-		public Task<IJSObjectReference> Module() {
-			this.module ??= this.js.InvokeAsync<IJSObjectReference>("import", Path).AsTask();
+		public async Task<Boolean> Exit(ElementReference element, String motion) {
+			return await this.js.InvokeAsync<Boolean>("blazorifyMotion.exit", element, motion).ConfigureAwait(false);
+		}
 
-			return this.module;
+		/// <summary>
+		/// Stops an exit that is playing.
+		/// </summary>
+		public async Task Settle(ElementReference element) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.settle", element).ConfigureAwait(false);
 		}
 	}
 }
