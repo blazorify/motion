@@ -1,0 +1,12 @@
+@page "/interactive"
+@rendermode InteractiveServer
+
+<PageTitle>Interactive motion</PageTitle>
+
+<button id="show" type="button" @onclick="this.Show">Show</button>
+
+@if (this.shown) {
+	<Animate id="added" Enter="Preset.ZoomIn" Duration="2000">
+		<p>Added by a click.</p>
+	</Animate>
+}

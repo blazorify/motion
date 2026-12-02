@@ -1,0 +1,23 @@
+@page "/static"
+
+<PageTitle>Static motion</PageTitle>
+
+<Animate id="above" Enter="Preset.FadeUp" Duration="2000">
+	<p>Already in view when the page loads.</p>
+</Animate>
+
+<Animate id="load" Enter="Preset.FadeUp" On="Trigger.Load" Duration="2000">
+	<p>Plays when the page loads.</p>
+</Animate>
+
+<Animate id="stagger" Enter="Preset.ZoomIn" On="Trigger.Load" Tag="ul" Duration="2000" Stagger="80">
+	<li>One</li>
+	<li>Two</li>
+	<li>Three</li>
+</Animate>
+
+<div style="height: 200vh"></div>
+
+<Animate id="below" Enter="Preset.FadeLeft" Duration="2000">
+	<p>Plays when scrolled into view.</p>
+</Animate>
