@@ -178,6 +178,39 @@
 	}
 
 	/// <summary>
+	/// Hidden, shown and hidden again faster than the script answers: the first exit comes back stopped while the
+	/// second is still playing, and the stopped one must not remove the element under it.
+	/// </summary>
+	[Fact]
+	public async Task Animate_HiddenAgainBeforeAStoppedExitAnswers_StaysForTheNewExit() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		var module = this.JSInterop.SetupModule(Script);
+		var exit = module.Setup<Boolean>("exit", _ => {
+			return true;
+		});
+		module.SetupVoid("settle", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Animate>(p => {
+			p.Add(a => a.Exit, Preset.FadeDown).AddChildContent("Saved");
+		});
+
+		cut.Render(p => {
+			p.Add(a => a.Show, false);
+		});
+		cut.Render(p => {
+			p.Add(a => a.Show, true);
+		});
+		cut.Render(p => {
+			p.Add(a => a.Show, false);
+		});
+		exit.SetResult(false);
+		await cut.InvokeAsync(() => { });
+
+		Assert.Equal("Saved", cut.Find("div").TextContent);
+	}
+
+	/// <summary>
 	/// Rendered statically, where nothing could play an exit, a hidden element is simply not rendered.
 	/// </summary>
 	[Fact]
