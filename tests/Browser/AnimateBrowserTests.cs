@@ -366,12 +366,14 @@ namespace Blazorify.Motion.Tests.Browser {
 				const look = () => {
 					const leaving = document.getElementById('leaving');
 					const greeting = document.getElementById('greeting');
-					// Before the script reaches it the element is hidden, and its opacity says nothing.
-					if (leaving && leaving.dataset.bmState) {
+					if (leaving) {
 						if (last && leaving !== last) {
 							window.swapped = true;
 						}
 						last = leaving;
+					}
+					// Before the script reaches it the element is hidden, and its opacity says nothing.
+					if (leaving && leaving.dataset.bmState) {
 						const opacity = Number(getComputedStyle(leaving).opacity);
 						if (opacity < highest - 0.05) {
 							window.dropped = true;
