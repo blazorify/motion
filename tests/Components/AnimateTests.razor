@@ -61,6 +61,16 @@
 	}
 
 	/// <summary>
+	/// The scroll trigger is named in the markup for the script.
+	/// </summary>
+	[Fact]
+	public void Animate_OnScroll_MarksTheTrigger() {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" On="Trigger.Scroll" />);
+
+		Assert.Equal("scroll", cut.Find("div").GetAttribute("data-bm-on"));
+	}
+
+	/// <summary>
 	/// Without an animation the element is plain markup, with nothing for the script to find.
 	/// </summary>
 	[Fact]
@@ -72,5 +82,132 @@
 		Assert.False(element.HasAttribute("data-bm-enter"));
 		Assert.False(element.HasAttribute("data-bm-on"));
 		Assert.Equal("Text", element.TextContent);
+	}
+
+	/// <summary>
+	/// Hover and press states are written into the markup like an entrance, so a static page reacts to the pointer
+	/// with no connection at all.
+	/// </summary>
+	[Fact]
+	public void Animate_WithHoverAndPress_DescribesBoth() {
+		var cut = this.Render(@<Animate Hover="Preset.Lift" Press="Preset.Push" />);
+
+		var element = cut.Find("div");
+		var hover = JsonDocument.Parse(element.GetAttribute("data-bm-hover")!).RootElement.GetProperty("keyframes");
+		var press = JsonDocument.Parse(element.GetAttribute("data-bm-press")!).RootElement.GetProperty("keyframes");
+
+		Assert.Equal("translate(0, -0.25rem)", hover[0].GetProperty("transform").GetString());
+		Assert.Equal("scale(0.96)", press[0].GetProperty("transform").GetString());
+		Assert.False(element.HasAttribute("data-bm-enter"));
+	}
+
+	private const String Script = "./_content/Blazorify.Motion/Blazorify.Motion.lib.module.js";
+
+	/// <summary>
+	/// Hiding an element with an exit keeps it on the page until the exit has played, then removes it. Blazor would
+	/// otherwise remove it at once, before anything could be seen leaving.
+	/// </summary>
+	[Fact]
+	public void Animate_HiddenWithExit_StaysUntilTheExitEnds() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		var exit = this.JSInterop.SetupModule(Script).Setup<Boolean>("exit", _ => {
+			return true;
+		});
+		var cut = this.Render<Animate>(p => {
+			p.Add(a => a.Exit, Preset.FadeDown).AddChildContent("Saved");
+		});
+
+		cut.Render(p => {
+			p.Add(a => a.Show, false);
+		});
+
+		Assert.Equal("Saved", cut.Find("div").TextContent);
+
+		exit.SetResult(true);
+
+		cut.WaitForAssertion(() => {
+			Assert.Empty(cut.Markup);
+		});
+	}
+
+	/// <summary>
+	/// Hiding an element without an exit removes it at once, as an if block would.
+	/// </summary>
+	[Fact]
+	public void Animate_HiddenWithoutExit_IsRemovedAtOnce() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		var cut = this.Render<Animate>(p => {
+			p.AddChildContent("Saved");
+		});
+
+		cut.Render(p => {
+			p.Add(a => a.Show, false);
+		});
+
+		Assert.Empty(cut.Markup);
+	}
+
+	/// <summary>
+	/// Shown again while its exit is still playing, the element stays, and the exit is stopped so it does not stay
+	/// faded out: the fast show, hide, show that broke exits in Motion for React.
+	/// </summary>
+	[Fact]
+	public void Animate_ShownAgainDuringExit_StaysAndStopsTheExit() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		var module = this.JSInterop.SetupModule(Script);
+		var exit = module.Setup<Boolean>("exit", _ => {
+			return true;
+		});
+		module.SetupVoid("settle", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Animate>(p => {
+			p.Add(a => a.Exit, Preset.FadeDown).AddChildContent("Saved");
+		});
+
+		cut.Render(p => {
+			p.Add(a => a.Show, false);
+		});
+		cut.Render(p => {
+			p.Add(a => a.Show, true);
+		});
+		exit.SetResult(false);
+
+		module.VerifyInvoke("settle");
+		Assert.Equal("Saved", cut.Find("div").TextContent);
+	}
+
+	/// <summary>
+	/// Rendered statically, where nothing could play an exit, a hidden element is simply not rendered.
+	/// </summary>
+	[Fact]
+	public void Animate_HiddenOnAStaticPage_IsNotRendered() {
+		var cut = this.Render(@<Animate Show="false" Exit="Preset.Fade">Saved</Animate>);
+
+		Assert.Empty(cut.Markup);
+	}
+
+	/// <summary>
+	/// Play on a component reference hands the animation to the script, described like any other.
+	/// </summary>
+	[Fact]
+	public async Task Animate_Play_HandsTheAnimationToTheScript() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		var module = this.JSInterop.SetupModule(Script);
+		module.SetupVoid("play", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Animate>(p => {
+			p.AddChildContent("Form");
+		});
+
+		await cut.InvokeAsync(() => {
+			return cut.Instance.Play(Preset.Shake, duration: 400);
+		});
+
+		var json = JsonDocument.Parse(module.VerifyInvoke("play").Arguments[1]!.ToString()!).RootElement;
+
+		Assert.Equal(400, json.GetProperty("duration").GetInt32());
+		Assert.Equal(6, json.GetProperty("keyframes").GetArrayLength());
 	}
 }

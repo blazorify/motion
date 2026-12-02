@@ -2,8 +2,9 @@ using System;
 
 namespace Blazorify.Motion {
 	/// <summary>
-	/// The entrance animations most sites use, under the names AOS and Animate.css made familiar. Each ends where
-	/// the page puts the element.
+	/// The animations most sites use. Entrances carry the names AOS and Animate.css made familiar and end where the
+	/// page puts the element; hover and press states give only the state moved to, starting from wherever the
+	/// element is.
 	/// </summary>
 	public static class Preset {
 		/// <summary>
@@ -55,6 +56,37 @@ namespace Blazorify.Motion {
 		/// Slides right by its own width into place, without fading.
 		/// </summary>
 		public static Keyframes SlideRight { get; } = Entrance(opacity: null, x: "-100%", y: "0");
+
+		/// <summary>
+		/// A hover state: rises a little, as if picked up.
+		/// </summary>
+		public static Keyframes Lift { get; } = new Keyframes().At(1, y: "-0.25rem");
+
+		/// <summary>
+		/// A hover state: grows a little.
+		/// </summary>
+		public static Keyframes Grow { get; } = new Keyframes().At(1, scale: 1.05);
+
+		/// <summary>
+		/// A press state: sinks a little under the finger.
+		/// </summary>
+		public static Keyframes Push { get; } = new Keyframes().At(1, scale: 0.96);
+
+		/// <summary>
+		/// Shakes from side to side, as a form does when it is sent with errors.
+		/// </summary>
+		public static Keyframes Shake { get; } = new Keyframes()
+			.At(0, x: "0")
+			.At(0.2, x: "-0.5rem")
+			.At(0.4, x: "0.5rem")
+			.At(0.6, x: "-0.5rem")
+			.At(0.8, x: "0.5rem")
+			.At(1, x: "0");
+
+		/// <summary>
+		/// Swells briefly and settles, to draw the eye.
+		/// </summary>
+		public static Keyframes Pulse { get; } = new Keyframes().At(0, scale: 1).At(0.5, scale: 1.06).At(1, scale: 1);
 
 		private static Keyframes Entrance(Double? opacity, String x, String y) {
 			return new Keyframes().At(0, opacity: opacity, x: x, y: y).At(1, opacity: opacity is null ? null : 1, x: "0", y: "0");
