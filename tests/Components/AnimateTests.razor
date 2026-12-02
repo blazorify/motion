@@ -1,0 +1,76 @@
+@inherits BunitContext
+
+@code {
+	/// <summary>
+	/// The component renders one element of the developer's choosing around the content, and attributes it does
+	/// not know reach that element, so a site can add an id, a class or aria-* as on any tag.
+	/// </summary>
+	[Fact]
+	public void Animate_WithTagAndAttributes_RendersThatElement() {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" Tag="ul" class="cards" aria-label="Cards"><li>One</li></Animate>);
+
+		var element = cut.Find("ul");
+
+		Assert.Equal("cards", element.GetAttribute("class"));
+		Assert.Equal("Cards", element.GetAttribute("aria-label"));
+		Assert.Equal("One", element.QuerySelector("li")!.TextContent);
+	}
+
+	/// <summary>
+	/// The animation is written into the markup once, so a static page carries it and nothing crosses the
+	/// connection while it plays. The script reads exactly these names.
+	/// </summary>
+	[Fact]
+	public void Animate_WithEnter_DescribesItInTheMarkup() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp" Duration="800" Delay="100" Stagger="60" Easing="Easing.Linear" />);
+
+		var element = cut.Find("div");
+		var motion = JsonDocument.Parse(element.GetAttribute("data-bm-enter")!).RootElement;
+		var first = motion.GetProperty("keyframes")[0];
+
+		Assert.Equal("view", element.GetAttribute("data-bm-on"));
+		Assert.Equal(0, first.GetProperty("offset").GetDouble());
+		Assert.Equal(0, first.GetProperty("opacity").GetDouble());
+		Assert.Equal("translate(0, 2rem)", first.GetProperty("transform").GetString());
+		Assert.Equal(800, motion.GetProperty("duration").GetInt32());
+		Assert.Equal(100, motion.GetProperty("delay").GetInt32());
+		Assert.Equal(60, motion.GetProperty("stagger").GetInt32());
+		Assert.Equal("linear", motion.GetProperty("easing").GetString());
+	}
+
+	/// <summary>
+	/// A frame without movement carries no transform key at all, rather than a null the browser would reject.
+	/// </summary>
+	[Fact]
+	public void Animate_WithFade_LeavesTransformOut() {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" />);
+
+		var first = JsonDocument.Parse(cut.Find("div").GetAttribute("data-bm-enter")!).RootElement.GetProperty("keyframes")[0];
+
+		Assert.False(first.TryGetProperty("transform", out _));
+	}
+
+	/// <summary>
+	/// The load trigger is named in the markup for the script.
+	/// </summary>
+	[Fact]
+	public void Animate_OnLoad_MarksTheTrigger() {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" On="Trigger.Load" />);
+
+		Assert.Equal("load", cut.Find("div").GetAttribute("data-bm-on"));
+	}
+
+	/// <summary>
+	/// Without an animation the element is plain markup, with nothing for the script to find.
+	/// </summary>
+	[Fact]
+	public void Animate_WithoutEnter_RendersAPlainElement() {
+		var cut = this.Render(@<Animate>Text</Animate>);
+
+		var element = cut.Find("div");
+
+		Assert.False(element.HasAttribute("data-bm-enter"));
+		Assert.False(element.HasAttribute("data-bm-on"));
+		Assert.Equal("Text", element.TextContent);
+	}
+}
