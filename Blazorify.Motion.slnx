@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Browser/Blazorify.Motion.Tests.Browser.csproj" />
+    <Project Path="tests/Client/Blazorify.Motion.Tests.Client.csproj" />
     <Project Path="tests/Components/Blazorify.Motion.Tests.Components.csproj" />
     <Project Path="tests/Host/Blazorify.Motion.Tests.Host.csproj" />
     <Project Path="tests/Unit/Blazorify.Motion.Tests.Unit.csproj" />
