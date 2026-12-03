@@ -8,6 +8,7 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 		private Boolean shown;
 		private Boolean open = true;
 		private Animate? form;
+		private Timeline? told;
 		private ElementReference card;
 
 		public InteractivePage(IMotion motion) {
@@ -28,6 +29,10 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 
 		private Task Pulse() {
 			return this.motion.Play(this.card, Preset.Pulse, duration: 2000);
+		}
+
+		private Task Retell() {
+			return this.told!.Play();
 		}
 	}
 }

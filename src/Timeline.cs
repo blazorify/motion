@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.JSInterop;
 
 namespace Blazorify.Motion {
 	/// <summary>
@@ -10,6 +12,13 @@ namespace Blazorify.Motion {
 	/// the entrances' own triggers are not used.
 	/// </summary>
 	public sealed class Timeline : ComponentBase {
+		private readonly MotionScript script;
+		private ElementReference element;
+
+		public Timeline(IJSRuntime js) {
+			this.script = new MotionScript(js);
+		}
+
 		/// <summary>
 		/// When the sequence plays. The default is the first time the timeline scrolls into view.
 		/// </summary>
@@ -40,6 +49,14 @@ namespace Blazorify.Motion {
 		/// </summary>
 		[Parameter(CaptureUnmatchedValues = true)]
 		public IReadOnlyDictionary<String, Object>? AdditionalAttributes { get; set; }
+
+		/// <summary>
+		/// Plays the sequence again from the start and returns when it ends. Needs an interactive page. Under
+		/// reduced motion only the entrances' fades play.
+		/// </summary>
+		public Task Play() {
+			return this.script.Replay(this.element);
+		}
 
 		/// <inheritdoc />
 		protected override void BuildRenderTree(RenderTreeBuilder builder) {
@@ -72,7 +89,10 @@ namespace Blazorify.Motion {
 				Trigger.Scroll => "scroll",
 				_ => "view",
 			});
-			builder.AddContent(9, this.ChildContent);
+			builder.AddElementReferenceCapture(9, r => {
+				this.element = r;
+			});
+			builder.AddContent(10, this.ChildContent);
 			builder.CloseElement();
 
 			if (pinned) {

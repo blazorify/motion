@@ -454,6 +454,28 @@ export async function play(element, json) {
 	}
 }
 
+// Called from C#: Timeline.Play. Plays the sequence again from the start, on the clock whatever its trigger, and
+// resolves when it ends.
+export async function replay(timeline) {
+	for (const animation of entrances.get(timeline) ?? []) {
+		animation.cancel();
+	}
+
+	const animations = sequence(timeline);
+
+	for (const animation of animations) {
+		animation.play();
+	}
+
+	try {
+		await Promise.all(animations.map(a => {
+			return a.finished;
+		}));
+	} catch {
+		// Cancelled, as when it is played again or leaves the page.
+	}
+}
+
 const exits = new WeakMap();
 
 // Called from C# when Animate is hidden. The last frame is held until Blazor removes the element. Resolves to
@@ -489,7 +511,7 @@ export function settle(element) {
 }
 
 // C# calls through this rather than importing the script itself, which would fetch and run a second copy.
-globalThis.blazorifyMotion = { play, exit, settle };
+globalThis.blazorifyMotion = { play, replay, exit, settle };
 
 // Blazor Web App (blazor.web.js)
 export function afterWebStarted() {

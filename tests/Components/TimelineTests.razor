@@ -64,6 +64,26 @@
 	}
 
 	/// <summary>
+	/// Play on a timeline reference hands the timeline's element to the script, which plays its sequence again.
+	/// </summary>
+	[Fact]
+	public async Task Timeline_Play_HandsTheTimelineToTheScript() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		this.JSInterop.SetupVoid("blazorifyMotion.replay", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Timeline>(p => {
+			p.AddChildContent("Story");
+		});
+
+		await cut.InvokeAsync(() => {
+			return cut.Instance.Play();
+		});
+
+		Assert.IsType<ElementReference>(this.JSInterop.VerifyInvoke("blazorifyMotion.replay").Arguments[0]);
+	}
+
+	/// <summary>
 	/// At places an entrance against the end of the one before: a negative value overlaps them, as in
 	/// <c>At="-200"</c> on a subtitle that starts while its headline is still arriving.
 	/// </summary>

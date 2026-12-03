@@ -11,6 +11,7 @@
 <button id="toggle" type="button" @onclick="this.Toggle">Toggle</button>
 <button id="shake" type="button" @onclick="this.Shake">Shake</button>
 <button id="pulse" type="button" @onclick="this.Pulse">Pulse</button>
+<button id="retell" type="button" @onclick="this.Retell">Retell</button>
 
 @if (this.shown) {
 	<Animate id="added" Enter="Preset.ZoomIn" Duration="2000">
@@ -22,7 +23,7 @@
 	<p>Leaves with an exit.</p>
 </Animate>
 
-<Timeline id="told" On="Trigger.Load">
+<Timeline id="told" On="Trigger.Load" @ref="this.told">
 	<Animate Enter="Preset.Fade" Duration="1000"><p>Told in turn.</p></Animate>
 </Timeline>
 

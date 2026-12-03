@@ -567,6 +567,23 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.Equal(0, later[1]);
 		}
 
+		/// <summary>
+		/// Play on a timeline reference plays its sequence again from the start, after it has finished.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_Play_FromAReference_PlaysAgain(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.WaitForFunctionAsync("document.querySelector('#told [data-bm-enter]').getAnimations().length === 0");
+			await page.Locator("#retell").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#told [data-bm-enter]').getAnimations().length > 0");
+
+			Assert.Equal("running", await PlayState(page, "#told [data-bm-enter]"));
+		}
+
 		private async Task<IPage> OpenInteractive(String engine) {
 			var page = await this.Open(engine, "/interactive", new());
 
