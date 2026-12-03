@@ -584,12 +584,67 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.Equal("running", await PlayState(page, "#told [data-bm-enter]"));
 		}
 
-		private async Task<IPage> OpenInteractive(String engine) {
-			var page = await this.Open(engine, "/interactive", new());
+		/// <summary>
+		/// On a WebAssembly page the exit is played by the same script, called from the browser's own .NET, and the
+		/// element is removed only once it ends. Exits had been proven on Server alone.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WebAssembly_Exit_PlaysBeforeTheElementIsRemoved(String engine) {
+			var page = await this.OpenInteractive(engine, "/wasm");
+
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().some(a => a.effect.getComputedTiming().fill === 'forwards')");
+
+			Assert.Equal("running", await PlayState(page, "#leaving"));
+
+			await page.WaitForFunctionAsync("document.querySelector('#leaving') === null");
+		}
+
+		/// <summary>
+		/// On a WebAssembly page, shown again while its exit plays, the element stays and ends fully visible.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WebAssembly_Exit_ShownAgainMidway_StaysVisible(String engine) {
+			var page = await this.OpenInteractive(engine, "/wasm");
+
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().some(a => a.effect.getComputedTiming().fill === 'forwards')");
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving').getAnimations().every(a => a.effect.getComputedTiming().fill !== 'forwards')");
+			await page.WaitForTimeoutAsync(1200);
+
+			Assert.Equal("1", await Opacity(page, "#leaving"));
+		}
+
+		/// <summary>
+		/// On a WebAssembly page, Play on a timeline reference plays its sequence again after it has finished.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WebAssembly_Timeline_Play_PlaysAgain(String engine) {
+			var page = await this.OpenInteractive(engine, "/wasm");
+
+			await page.WaitForFunctionAsync("document.querySelector('#told [data-bm-enter]').getAnimations().length === 0");
+			await page.Locator("#retell").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#told [data-bm-enter]').getAnimations().length > 0");
+
+			Assert.Equal("running", await PlayState(page, "#told [data-bm-enter]"));
+		}
+
+		private async Task<IPage> OpenInteractive(String engine, String path = "/interactive") {
+			var page = await this.Open(engine, path, new());
 
 			// A click before the circuit connects is lost, and nothing on the page says when it has, so the first
-			// button, which reveals an element, is clicked until it does.
-			for (var attempt = 0; await page.Locator("#added").CountAsync() == 0 && attempt < 50; attempt++) {
+			// button, which reveals an element, is clicked until it does. WebAssembly downloads the runtime first.
+			for (var attempt = 0; await page.Locator("#added").CountAsync() == 0 && attempt < 150; attempt++) {
 				await page.Locator("#show").ClickAsync();
 				await page.WaitForTimeoutAsync(200);
 			}
