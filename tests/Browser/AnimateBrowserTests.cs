@@ -507,6 +507,66 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.Equal(0, await page.EvaluateAsync<Int32>("document.querySelector('#intro [data-bm-enter]').getAnimations().length"));
 		}
 
+		/// <summary>
+		/// Pinned, the timeline holds still at the top while the scroll plays its entrances in turn, each over its
+		/// share of the pinned stretch: a third each for three entrances of the same length.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_Pinned_ScrollPlaysItInTurn(String engine) {
+			var page = await this.Open(engine, "/scene", new());
+
+			await page.WaitForFunctionAsync("document.querySelector('#pinned [data-bm-enter]').getAnimations().length > 0");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#pinned').parentElement.offsetTop + window.innerHeight * 0.5)");
+			await page.WaitForTimeoutAsync(200);
+			var early = await Progress(page, "#pinned");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#pinned').parentElement.offsetTop + window.innerHeight * 1.5)");
+			await page.WaitForTimeoutAsync(200);
+			var middle = await Progress(page, "#pinned");
+			var top = await page.EvaluateAsync<Double>("document.querySelector('#pinned').getBoundingClientRect().top");
+
+			Assert.Equal(0.5, early[0], 0.1);
+			Assert.Equal(0, early[1]);
+			Assert.Equal(1, middle[0]);
+			Assert.Equal(0.5, middle[1], 0.1);
+			Assert.Equal(0, middle[2]);
+			Assert.Equal(0, top, 1);
+		}
+
+		/// <summary>
+		/// Not pinned, the timeline's passage across the screen plays it, forward as it rises and back as it sinks:
+		/// early in its passage the first entrance is under way and the second has not started.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_Scroll_FollowsItsPassage(String engine) {
+			var page = await this.Open(engine, "/scene", new());
+
+			await page.WaitForFunctionAsync("document.querySelector('#story [data-bm-enter]').getAnimations().length > 0");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#story').offsetTop - window.innerHeight * 0.8)");
+			await page.WaitForTimeoutAsync(200);
+			var early = await Progress(page, "#story");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#story').offsetTop - window.innerHeight * 0.6)");
+			await page.WaitForTimeoutAsync(200);
+			var later = await Progress(page, "#story");
+
+			await page.EvaluateAsync("window.scrollTo(0, document.querySelector('#story').offsetTop - window.innerHeight * 0.8)");
+			await page.WaitForTimeoutAsync(200);
+			var back = await Progress(page, "#story");
+
+			Assert.True(later[0] > early[0], $"Progress went from {early[0]} to {later[0]} scrolling down.");
+			Assert.Equal(early[0], back[0], 0.02);
+			Assert.Equal(0, later[1]);
+		}
+
 		private async Task<IPage> OpenInteractive(String engine) {
 			var page = await this.Open(engine, "/interactive", new());
 
@@ -536,6 +596,10 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		private static Task<String> Opacity(IPage page, String selector) {
 			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).opacity");
+		}
+
+		private static Task<Double[]> Progress(IPage page, String timeline) {
+			return page.EvaluateAsync<Double[]>($"[...document.querySelectorAll('{timeline} [data-bm-enter]')].map(e => e.getAnimations()[0].effect.getComputedTiming().progress ?? 0)");
 		}
 
 		private static Task<Int32[]> Starts(IPage page, String timeline) {

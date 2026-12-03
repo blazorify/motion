@@ -39,6 +39,31 @@
 	}
 
 	/// <summary>
+	/// Pinned, the timeline fills the screen and sticks to the top inside a container taller by the pin, so it
+	/// stays put for that much scrolling while the scroll drives it.
+	/// </summary>
+	[Fact]
+	public void Timeline_PinnedToTheScroll_SticksForThePinsLength() {
+		var cut = this.Render(@<Timeline On="Trigger.Scroll" Pin="200vh" style="background: navy"><Animate Enter="Preset.FadeUp">Step</Animate></Timeline>);
+
+		var timeline = cut.Find("[data-bm-timeline]");
+
+		Assert.Equal("height: calc(100vh + 200vh)", timeline.ParentElement!.GetAttribute("style"));
+		Assert.Equal("position: sticky; top: 0; height: 100vh; background: navy", timeline.GetAttribute("style"));
+	}
+
+	/// <summary>
+	/// A pin only means something while the scroll drives the timeline; played on a trigger it is not pinned.
+	/// </summary>
+	[Fact]
+	public void Timeline_PinnedWithoutTheScroll_IsNotPinned() {
+		var cut = this.Render(@<Timeline Pin="200vh"><Animate Enter="Preset.FadeUp">Step</Animate></Timeline>);
+
+		Assert.True(cut.Find("div").HasAttribute("data-bm-timeline"), "The timeline is wrapped in a pin.");
+		Assert.Null(cut.Find("[data-bm-timeline]").GetAttribute("style"));
+	}
+
+	/// <summary>
 	/// At places an entrance against the end of the one before: a negative value overlaps them, as in
 	/// <c>At="-200"</c> on a subtitle that starts while its headline is still arriving.
 	/// </summary>

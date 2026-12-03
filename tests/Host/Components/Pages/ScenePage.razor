@@ -1,0 +1,20 @@
+@page "/scene"
+
+<PageTitle>Scene</PageTitle>
+
+<div style="height: 100vh"></div>
+
+<Timeline id="pinned" On="Trigger.Scroll" Pin="300vh">
+	<Animate Enter="Preset.FadeUp" Duration="1000" Easing="Easing.Linear"><p>Step one</p></Animate>
+	<Animate Enter="Preset.FadeUp" Duration="1000" Easing="Easing.Linear"><p>Step two</p></Animate>
+	<Animate Enter="Preset.FadeUp" Duration="1000" Easing="Easing.Linear"><p>Step three</p></Animate>
+</Timeline>
+
+<div style="height: 100vh"></div>
+
+<Timeline id="story" On="Trigger.Scroll">
+	<Animate Enter="Preset.FadeUp" Duration="1000" Easing="Easing.Linear"><p>First</p></Animate>
+	<Animate Enter="Preset.FadeUp" Duration="1000" Easing="Easing.Linear"><p>Second</p></Animate>
+</Timeline>
+
+<div style="height: 150vh"></div>

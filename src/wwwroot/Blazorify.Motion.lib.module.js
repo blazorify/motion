@@ -214,6 +214,40 @@ function sequence(timeline) {
 	return animations;
 }
 
+// The scroll plays the sequence instead of the clock: each entrance takes the share of the scroll its time took.
+// Pinned, that scroll is the stretch the timeline stays pinned for; otherwise its passage across the screen.
+function scrub(timeline) {
+	if (!('ViewTimeline' in window)) {
+		return;
+	}
+
+	const planned = sequence(timeline);
+	const total = planned.reduce((latest, a) => {
+		return Math.max(latest, a.effect.getComputedTiming().endTime);
+	}, 0);
+	const pinned = timeline.parentElement.dataset.bmPin !== undefined;
+	const scroll = new ViewTimeline({ subject: pinned ? timeline.parentElement : timeline });
+	const range = pinned ? 'contain' : 'cover';
+
+	for (const animation of planned) {
+		const timing = animation.effect.getTiming();
+
+		animation.cancel();
+
+		if (total > 0) {
+			animation.effect.target.animate(animation.effect.getKeyframes(), {
+				timeline: scroll,
+				rangeStart: `${range} ${(timing.delay / total) * 100}%`,
+				rangeEnd: `${range} ${((timing.delay + timing.duration) / total) * 100}%`,
+				easing: timing.easing,
+				fill: 'both',
+			});
+		}
+	}
+
+	entrances.delete(timeline);
+}
+
 function members(timeline) {
 	return [...timeline.querySelectorAll('[data-bm-enter]')].filter(e => {
 		return e.parentElement.closest('[data-bm-timeline]') === timeline;
@@ -243,8 +277,13 @@ function arrive(element, initial) {
 		return timeline ? sequence(element) : prepare(element);
 	};
 
-	if (element.dataset.bmOn === 'scroll' && !timeline) {
-		follow(element);
+	if (element.dataset.bmOn === 'scroll') {
+		if (timeline) {
+			scrub(element);
+		} else {
+			follow(element);
+		}
+
 		return;
 	}
 
@@ -294,8 +333,13 @@ function resume(element, previous) {
 		return timeline ? sequence(element) : prepare(element);
 	};
 
-	if (element.dataset.bmOn === 'scroll' && !timeline) {
-		follow(element);
+	if (element.dataset.bmOn === 'scroll') {
+		if (timeline) {
+			scrub(element);
+		} else {
+			follow(element);
+		}
+
 		return;
 	}
 

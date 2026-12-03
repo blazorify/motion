@@ -17,6 +17,13 @@ namespace Blazorify.Motion {
 		public Trigger On { get; set; } = Trigger.View;
 
 		/// <summary>
+		/// With <see cref="Trigger.Scroll" />, how much scrolling the timeline stays pinned for while the scroll plays
+		/// it, as a CSS length such as <c>200vh</c>. Pinned, it fills the screen.
+		/// </summary>
+		[Parameter]
+		public String? Pin { get; set; }
+
+		/// <summary>
 		/// The element rendered around the content. The default is <c>div</c>.
 		/// </summary>
 		[Parameter]
@@ -40,16 +47,37 @@ namespace Blazorify.Motion {
 				builder.AddMarkupContent(0, Animate.LoadHidden);
 			}
 
-			builder.OpenElement(1, this.Tag);
-			builder.AddMultipleAttributes(2, this.AdditionalAttributes);
-			builder.AddAttribute(3, "data-bm-timeline", true);
-			builder.AddAttribute(4, "data-bm-on", this.On switch {
+			var pinned = this.On == Trigger.Scroll && this.Pin is not null;
+
+			// The container is taller than the screen by the pin, and the timeline sticks to the top inside it, so it
+			// stays in place for exactly that much scrolling.
+			if (pinned) {
+				builder.OpenElement(1, "div");
+				builder.AddAttribute(2, "style", $"height: calc(100vh + {this.Pin})");
+				builder.AddAttribute(3, "data-bm-pin", true);
+			}
+
+			builder.OpenElement(4, this.Tag);
+			builder.AddMultipleAttributes(5, this.AdditionalAttributes);
+
+			if (pinned) {
+				var style = this.AdditionalAttributes?.GetValueOrDefault("style");
+
+				builder.AddAttribute(6, "style", style is null ? "position: sticky; top: 0; height: 100vh" : $"position: sticky; top: 0; height: 100vh; {style}");
+			}
+
+			builder.AddAttribute(7, "data-bm-timeline", true);
+			builder.AddAttribute(8, "data-bm-on", this.On switch {
 				Trigger.Load => "load",
 				Trigger.Scroll => "scroll",
 				_ => "view",
 			});
-			builder.AddContent(5, this.ChildContent);
+			builder.AddContent(9, this.ChildContent);
 			builder.CloseElement();
+
+			if (pinned) {
+				builder.CloseElement();
+			}
 		}
 	}
 }
