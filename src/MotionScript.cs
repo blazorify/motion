@@ -31,6 +31,13 @@ namespace Blazorify.Motion {
 		}
 
 		/// <summary>
+		/// Plays a timeline's sequence again from the start and returns when it ends.
+		/// </summary>
+		public async Task Replay(ElementReference timeline) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.replay", timeline).ConfigureAwait(false);
+		}
+
+		/// <summary>
 		/// Stops an exit that is playing.
 		/// </summary>
 		public async Task Settle(ElementReference element) {

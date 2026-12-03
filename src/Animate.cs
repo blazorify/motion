@@ -21,7 +21,7 @@ namespace Blazorify.Motion {
 
 		// Painted before the script arrives, a Load entrance would show, vanish and play. Only where scripts run, and
 		// revealed after three seconds should the script never come, so content is never lost to a failed load.
-		private const String LoadHidden = "<style>@media (scripting: enabled) { [data-bm-on=\"load\"]:not([data-bm-state]) { visibility: hidden; animation: bm-reveal 0s 3s forwards; } } @keyframes bm-reveal { to { visibility: visible; } }</style>";
+		internal const String LoadHidden = "<style>@media (scripting: enabled) { [data-bm-on=\"load\"]:not([data-bm-state]) { visibility: hidden; animation: bm-reveal 0s 3s forwards; } } @keyframes bm-reveal { to { visibility: visible; } }</style>";
 
 		private readonly MotionScript script;
 		private ElementReference element;
@@ -48,6 +48,13 @@ namespace Blazorify.Motion {
 		/// </summary>
 		[Parameter]
 		public Trigger On { get; set; } = Trigger.View;
+
+		/// <summary>
+		/// Inside a <see cref="Timeline" />, when the entrance starts, in milliseconds after the one before it ends: a
+		/// negative value overlaps the two. Outside a timeline it does nothing.
+		/// </summary>
+		[Parameter]
+		public Int32 At { get; set; }
 
 		/// <summary>
 		/// The element rendered around the content. The default is <c>div</c>.
@@ -190,20 +197,24 @@ namespace Blazorify.Motion {
 					Trigger.Scroll => "scroll",
 					_ => "view",
 				});
+
+				if (this.At != 0) {
+					builder.AddAttribute(5, "data-bm-at", this.At);
+				}
 			}
 
 			if (this.Hover is not null) {
-				builder.AddAttribute(5, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(6, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
 			}
 
 			if (this.Press is not null) {
-				builder.AddAttribute(6, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(7, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
 			}
 
-			builder.AddElementReferenceCapture(7, r => {
+			builder.AddElementReferenceCapture(8, r => {
 				this.element = r;
 			});
-			builder.AddContent(8, this.ChildContent);
+			builder.AddContent(9, this.ChildContent);
 			builder.CloseElement();
 		}
 	}
