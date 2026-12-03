@@ -1,0 +1,61 @@
+@inherits BunitContext
+
+@code {
+	/// <summary>
+	/// A timeline renders one element around its entrances, marked so the script plays them as one sequence, with
+	/// the trigger it plays on. Attributes it does not know reach that element.
+	/// </summary>
+	[Fact]
+	public void Timeline_WithTagAndAttributes_RendersThatElement() {
+		var cut = this.Render(@<Timeline Tag="section" class="hero" On="Trigger.Load"><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		var element = cut.Find("section");
+
+		Assert.True(element.HasAttribute("data-bm-timeline"));
+		Assert.Equal("load", element.GetAttribute("data-bm-on"));
+		Assert.Equal("hero", element.GetAttribute("class"));
+		Assert.Equal("Headline", element.TextContent);
+	}
+
+	/// <summary>
+	/// The first time it scrolls into view is the default, as for a single entrance.
+	/// </summary>
+	[Fact]
+	public void Timeline_ByDefault_PlaysOnEnteringView() {
+		var cut = this.Render(@<Timeline><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		Assert.Equal("view", cut.Find("[data-bm-timeline]").GetAttribute("data-bm-on"));
+	}
+
+	/// <summary>
+	/// A timeline played on load would blink on the first screen just as a single entrance did, so it is hidden
+	/// the same way until the script reaches it.
+	/// </summary>
+	[Fact]
+	public void Timeline_OnLoad_HidesUntilTheScriptArrives() {
+		var cut = this.Render(@<Timeline On="Trigger.Load"><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		Assert.Contains("[data-bm-on=\"load\"]:not([data-bm-state])", cut.Find("style").TextContent);
+	}
+
+	/// <summary>
+	/// At places an entrance against the end of the one before: a negative value overlaps them, as in
+	/// <c>At="-200"</c> on a subtitle that starts while its headline is still arriving.
+	/// </summary>
+	[Fact]
+	public void Animate_WithAt_TellsTheScriptWhereItStarts() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp" At="-200">Subtitle</Animate>);
+
+		Assert.Equal("-200", cut.Find("div").GetAttribute("data-bm-at"));
+	}
+
+	/// <summary>
+	/// Without At an entrance starts as the one before ends, and nothing is written.
+	/// </summary>
+	[Fact]
+	public void Animate_WithoutAt_WritesNothing() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp">Subtitle</Animate>);
+
+		Assert.False(cut.Find("div").HasAttribute("data-bm-at"));
+	}
+}

@@ -349,7 +349,7 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		/// <summary>
 		/// An interactive page swaps its prerendered markup for its own copy. The entrance already playing carries on
-		/// instead of starting over, and an element left alone on the first screen stays alone, rather than both
+		/// instead of starting over, a timeline's included, and an element left alone on the first screen stays alone, rather than both
 		/// playing a second time as the page turns interactive.
 		/// </summary>
 		[Theory]
@@ -363,6 +363,8 @@ namespace Blazorify.Motion.Tests.Browser {
 				window.greeted = false;
 				let last = null;
 				let highest = 0;
+				let toldHighest = 0;
+				window.toldDropped = false;
 				const look = () => {
 					const leaving = document.getElementById('leaving');
 					const greeting = document.getElementById('greeting');
@@ -380,6 +382,14 @@ namespace Blazorify.Motion.Tests.Browser {
 						}
 						highest = Math.max(highest, opacity);
 					}
+					const told = document.querySelector('#told[data-bm-state] [data-bm-enter]');
+					if (told) {
+						const opacity = Number(getComputedStyle(told).opacity);
+						if (opacity < toldHighest - 0.05) {
+							window.toldDropped = true;
+						}
+						toldHighest = Math.max(toldHighest, opacity);
+					}
 					if (greeting && greeting.getAnimations().length > 0) {
 						window.greeted = true;
 					}
@@ -393,6 +403,7 @@ namespace Blazorify.Motion.Tests.Browser {
 
 			Assert.False(await page.EvaluateAsync<Boolean>("window.dropped"), "The entrance started over.");
 			Assert.False(await page.EvaluateAsync<Boolean>("window.greeted"), "The element in view played.");
+			Assert.False(await page.EvaluateAsync<Boolean>("window.toldDropped"), "The timeline started over.");
 		}
 
 		/// <summary>
@@ -425,6 +436,77 @@ namespace Blazorify.Motion.Tests.Browser {
 			Assert.Equal(1, downloads);
 		}
 
+		/// <summary>
+		/// A timeline plays its entrances in turn, each as the one before ends, and At moves one against that: the
+		/// subtitle set to -200 starts 200 milliseconds before the headline ends.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_PlaysEntrancesInTurn(String engine) {
+			var page = await this.Open(engine, "/timeline", new());
+
+			await page.WaitForFunctionAsync("[...document.querySelectorAll('#first [data-bm-enter]')].every(e => e.getAnimations().length > 0)");
+
+			var starts = await Starts(page, "#first");
+
+			Assert.Equal([0, 800, 1800], starts);
+			Assert.Equal("running", await PlayState(page, "#first [data-bm-enter]"));
+		}
+
+		/// <summary>
+		/// Under reduced motion each entrance is cut to a short fade, and the sequence closes up with it rather than
+		/// leaving gaps where the movement was.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_UnderReducedMotion_ClosesUp(String engine) {
+			var page = await this.Open(engine, "/timeline", new() { ReducedMotion = ReducedMotion.Reduce });
+
+			await page.WaitForFunctionAsync("[...document.querySelectorAll('#first [data-bm-enter]')].every(e => e.getAnimations().length > 0)");
+
+			var starts = await Starts(page, "#first");
+
+			Assert.Equal([0, 0, 200], starts);
+		}
+
+		/// <summary>
+		/// A timeline below the fold waits, every entrance in it, the one marked to play on load included: inside a
+		/// timeline only the timeline's trigger counts.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_View_PlaysWhenScrolledIntoView(String engine) {
+			var page = await this.Open(engine, "/timeline", new());
+
+			await page.WaitForFunctionAsync("[...document.querySelectorAll('#below [data-bm-enter]')].every(e => e.getAnimations().length > 0)");
+
+			Assert.True(await page.EvaluateAsync<Boolean>("[...document.querySelectorAll('#below [data-bm-enter]')].every(e => e.getAnimations().every(a => a.playState === 'paused'))"), "An entrance played before its timeline.");
+
+			await page.Locator("#below").ScrollIntoViewIfNeededAsync();
+			await page.WaitForFunctionAsync("[...document.querySelectorAll('#below [data-bm-enter]')].every(e => e.getAnimations()[0].playState === 'running')");
+		}
+
+		/// <summary>
+		/// A timeline already in view when the page loads is left as it is, as a single entrance is.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Timeline_InViewAtLoad_IsLeftAlone(String engine) {
+			var page = await this.Open(engine, "/timeline", new());
+
+			await page.WaitForFunctionAsync("document.querySelector('#first [data-bm-enter]').getAnimations().length > 0");
+
+			Assert.Equal(0, await page.EvaluateAsync<Int32>("document.querySelector('#intro [data-bm-enter]').getAnimations().length"));
+		}
+
 		private async Task<IPage> OpenInteractive(String engine) {
 			var page = await this.Open(engine, "/interactive", new());
 
@@ -454,6 +536,10 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		private static Task<String> Opacity(IPage page, String selector) {
 			return page.EvaluateAsync<String>($"getComputedStyle(document.querySelector('{selector}')).opacity");
+		}
+
+		private static Task<Int32[]> Starts(IPage page, String timeline) {
+			return page.EvaluateAsync<Int32[]>($"[...document.querySelectorAll('{timeline} [data-bm-enter]')].map(e => Math.round(e.getAnimations()[0].effect.getTiming().delay))");
 		}
 
 		private static Task<String> Visibility(IPage page, String selector) {

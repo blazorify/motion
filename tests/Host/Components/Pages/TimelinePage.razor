@@ -1,0 +1,20 @@
+@page "/timeline"
+
+<PageTitle>Timeline</PageTitle>
+
+<Timeline id="intro">
+	<Animate Enter="Preset.FadeUp" Duration="1000"><p>In view when the page loads.</p></Animate>
+</Timeline>
+
+<Timeline id="first" On="Trigger.Load">
+	<Animate Enter="Preset.FadeUp" Duration="1000"><h2>Headline</h2></Animate>
+	<Animate Enter="Preset.FadeUp" Duration="1000" At="-200"><p>Subtitle</p></Animate>
+	<Animate Enter="Preset.ZoomIn" Duration="1000"><p>Get started</p></Animate>
+</Timeline>
+
+<div style="height: 200vh"></div>
+
+<Timeline id="below">
+	<Animate Enter="Preset.FadeRight" On="Trigger.Load" Duration="1000"><p>Step one</p></Animate>
+	<Animate Enter="Preset.FadeRight" Duration="1000"><p>Step two</p></Animate>
+</Timeline>

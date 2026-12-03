@@ -7,7 +7,7 @@
 // Elements are found on start and whenever any are added later: by an interactive render, by enhanced navigation,
 // or by an interactive page replacing its prerendered markup.
 
-const selector = '[data-bm-enter], [data-bm-hover], [data-bm-press]';
+const selector = '[data-bm-enter], [data-bm-hover], [data-bm-press], [data-bm-timeline]';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const waiting = new WeakMap();
 const entrances = new WeakMap();
@@ -60,8 +60,8 @@ function describe(json) {
 	return motion;
 }
 
-// Creates the element's entrance paused at its first frame.
-function prepare(element) {
+// Creates the element's entrance paused at its first frame, starting offset milliseconds after it is played.
+function prepare(element, offset = 0) {
 	const motion = describe(element.dataset.bmEnter);
 
 	if (motion === null) {
@@ -78,7 +78,7 @@ function prepare(element) {
 		// returns to its own style, which is where every preset ends.
 		const animation = target.animate(keyframes, {
 			duration: duration,
-			delay: motion.delay + (index * motion.stagger),
+			delay: offset + motion.delay + (index * motion.stagger),
 			easing: motion.easing,
 			fill: 'backwards',
 		});
@@ -193,6 +193,38 @@ function follow(element) {
 	});
 }
 
+// The timeline's entrances as one sequence, each starting as the one before ends, moved by its At. The ends are
+// read from the animations themselves, so reduced motion, delays and staggers close the sequence up or stretch it.
+function sequence(timeline) {
+	const animations = [];
+	let end = 0;
+
+	for (const member of members(timeline)) {
+		const start = Math.max(0, end + Number(member.dataset.bmAt ?? 0));
+		const prepared = prepare(member, start);
+
+		end = prepared.reduce((latest, a) => {
+			return Math.max(latest, a.effect.getComputedTiming().endTime);
+		}, start);
+		animations.push(...prepared);
+	}
+
+	entrances.set(timeline, animations);
+
+	return animations;
+}
+
+function members(timeline) {
+	return [...timeline.querySelectorAll('[data-bm-enter]')].filter(e => {
+		return e.parentElement.closest('[data-bm-timeline]') === timeline;
+	});
+}
+
+// Inside a timeline an entrance waits for the timeline; its own trigger is not used.
+function inTimeline(element) {
+	return element.parentElement?.closest('[data-bm-timeline]') != null;
+}
+
 function arrive(element, initial) {
 	if (element.dataset.bmState) {
 		return;
@@ -201,17 +233,23 @@ function arrive(element, initial) {
 	element.dataset.bmState = 'seen';
 	bind(element);
 
-	if (!element.dataset.bmEnter) {
+	const timeline = element.dataset.bmTimeline !== undefined;
+
+	if ((!element.dataset.bmEnter && !timeline) || inTimeline(element)) {
 		return;
 	}
 
-	if (element.dataset.bmOn === 'scroll') {
+	const entrance = () => {
+		return timeline ? sequence(element) : prepare(element);
+	};
+
+	if (element.dataset.bmOn === 'scroll' && !timeline) {
 		follow(element);
 		return;
 	}
 
 	if (element.dataset.bmOn === 'load') {
-		for (const animation of prepare(element)) {
+		for (const animation of entrance()) {
 			animation.play();
 		}
 
@@ -223,7 +261,7 @@ function arrive(element, initial) {
 		return;
 	}
 
-	waiting.set(element, prepare(element));
+	waiting.set(element, entrance());
 	viewObserver.observe(element);
 }
 
@@ -246,23 +284,29 @@ function resume(element, previous) {
 	element.dataset.bmState = 'seen';
 	bind(element);
 
-	if (!element.dataset.bmEnter) {
+	const timeline = element.dataset.bmTimeline !== undefined;
+
+	if ((!element.dataset.bmEnter && !timeline) || inTimeline(element)) {
 		return;
 	}
 
-	if (element.dataset.bmOn === 'scroll') {
+	const entrance = () => {
+		return timeline ? sequence(element) : prepare(element);
+	};
+
+	if (element.dataset.bmOn === 'scroll' && !timeline) {
 		follow(element);
 		return;
 	}
 
 	if (previous.waiting) {
-		waiting.set(element, prepare(element));
+		waiting.set(element, entrance());
 		viewObserver.observe(element);
 		return;
 	}
 
 	if (previous.times !== null) {
-		prepare(element).forEach((animation, index) => {
+		entrance().forEach((animation, index) => {
 			animation.currentTime = previous.times[index] ?? 0;
 			animation.play();
 		});
@@ -270,7 +314,7 @@ function resume(element, previous) {
 }
 
 function signature(element) {
-	return [element.tagName, element.dataset.bmEnter, element.dataset.bmOn, element.dataset.bmHover, element.dataset.bmPress].join('|');
+	return [element.tagName, element.dataset.bmTimeline, element.dataset.bmEnter, element.dataset.bmOn, element.dataset.bmHover, element.dataset.bmPress, element.dataset.bmAt].join('|');
 }
 
 function within(node) {
