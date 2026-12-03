@@ -1,0 +1,47 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+
+namespace Blazorify.Motion {
+	/// <summary>
+	/// The animations C# starts: exits and plays from code. They go to the copy of the script Blazor already loaded
+	/// as an initializer, which publishes itself as <c>blazorifyMotion</c>; importing it again would fetch a second
+	/// copy that shares nothing with the first.
+	/// </summary>
+	internal sealed class MotionScript {
+		private readonly IJSRuntime js;
+
+		public MotionScript(IJSRuntime js) {
+			this.js = js;
+		}
+
+		/// <summary>
+		/// Plays an animation once and returns when it ends.
+		/// </summary>
+		public async Task Play(ElementReference element, String motion) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.play", element, motion).ConfigureAwait(false);
+		}
+
+		/// <summary>
+		/// Plays an exit and holds its last frame. Returns false when it was stopped before the end.
+		/// </summary>
+		public async Task<Boolean> Exit(ElementReference element, String motion) {
+			return await this.js.InvokeAsync<Boolean>("blazorifyMotion.exit", element, motion).ConfigureAwait(false);
+		}
+
+		/// <summary>
+		/// Plays a timeline's sequence again from the start and returns when it ends.
+		/// </summary>
+		public async Task Replay(ElementReference timeline) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.replay", timeline).ConfigureAwait(false);
+		}
+
+		/// <summary>
+		/// Stops an exit that is playing.
+		/// </summary>
+		public async Task Settle(ElementReference element) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.settle", element).ConfigureAwait(false);
+		}
+	}
+}

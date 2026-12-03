@@ -1,0 +1,21 @@
+@page "/wasm"
+@namespace Blazorify.Motion.Tests.Client.Pages
+@rendermode InteractiveWebAssembly
+
+<PageTitle>WebAssembly motion</PageTitle>
+
+<button id="show" type="button" @onclick="this.Show">Show</button>
+<button id="toggle" type="button" @onclick="this.Toggle">Toggle</button>
+<button id="retell" type="button" @onclick="this.Retell">Retell</button>
+
+@if (this.shown) {
+	<p id="added">Added by a click.</p>
+}
+
+<Animate id="leaving" Show="this.open" Enter="Preset.Fade" On="Trigger.Load" Exit="Preset.FadeDown" Duration="1000">
+	<p>Leaves with an exit.</p>
+</Animate>
+
+<Timeline id="told" On="Trigger.Load" @ref="this.told">
+	<Animate Enter="Preset.Fade" Duration="1000"><p>Told in turn.</p></Animate>
+</Timeline>

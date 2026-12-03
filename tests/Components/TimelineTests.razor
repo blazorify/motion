@@ -1,0 +1,106 @@
+@inherits BunitContext
+
+@code {
+	/// <summary>
+	/// A timeline renders one element around its entrances, marked so the script plays them as one sequence, with
+	/// the trigger it plays on. Attributes it does not know reach that element.
+	/// </summary>
+	[Fact]
+	public void Timeline_WithTagAndAttributes_RendersThatElement() {
+		var cut = this.Render(@<Timeline Tag="section" class="hero" On="Trigger.Load"><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		var element = cut.Find("section");
+
+		Assert.True(element.HasAttribute("data-bm-timeline"));
+		Assert.Equal("load", element.GetAttribute("data-bm-on"));
+		Assert.Equal("hero", element.GetAttribute("class"));
+		Assert.Equal("Headline", element.TextContent);
+	}
+
+	/// <summary>
+	/// The first time it scrolls into view is the default, as for a single entrance.
+	/// </summary>
+	[Fact]
+	public void Timeline_ByDefault_PlaysOnEnteringView() {
+		var cut = this.Render(@<Timeline><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		Assert.Equal("view", cut.Find("[data-bm-timeline]").GetAttribute("data-bm-on"));
+	}
+
+	/// <summary>
+	/// A timeline played on load would blink on the first screen just as a single entrance did, so it is hidden
+	/// the same way until the script reaches it.
+	/// </summary>
+	[Fact]
+	public void Timeline_OnLoad_HidesUntilTheScriptArrives() {
+		var cut = this.Render(@<Timeline On="Trigger.Load"><Animate Enter="Preset.FadeUp">Headline</Animate></Timeline>);
+
+		Assert.Contains("[data-bm-on=\"load\"]:not([data-bm-state])", cut.Find("style").TextContent);
+	}
+
+	/// <summary>
+	/// Pinned, the timeline fills the screen and sticks to the top inside a container taller by the pin, so it
+	/// stays put for that much scrolling while the scroll drives it.
+	/// </summary>
+	[Fact]
+	public void Timeline_PinnedToTheScroll_SticksForThePinsLength() {
+		var cut = this.Render(@<Timeline On="Trigger.Scroll" Pin="200vh" style="background: navy"><Animate Enter="Preset.FadeUp">Step</Animate></Timeline>);
+
+		var timeline = cut.Find("[data-bm-timeline]");
+
+		Assert.Equal("height: calc(100vh + 200vh)", timeline.ParentElement!.GetAttribute("style"));
+		Assert.Equal("position: sticky; top: 0; height: 100vh; background: navy", timeline.GetAttribute("style"));
+	}
+
+	/// <summary>
+	/// A pin only means something while the scroll drives the timeline; played on a trigger it is not pinned.
+	/// </summary>
+	[Fact]
+	public void Timeline_PinnedWithoutTheScroll_IsNotPinned() {
+		var cut = this.Render(@<Timeline Pin="200vh"><Animate Enter="Preset.FadeUp">Step</Animate></Timeline>);
+
+		Assert.True(cut.Find("div").HasAttribute("data-bm-timeline"), "The timeline is wrapped in a pin.");
+		Assert.Null(cut.Find("[data-bm-timeline]").GetAttribute("style"));
+	}
+
+	/// <summary>
+	/// Play on a timeline reference hands the timeline's element to the script, which plays its sequence again.
+	/// </summary>
+	[Fact]
+	public async Task Timeline_Play_HandsTheTimelineToTheScript() {
+		this.SetRendererInfo(new RendererInfo("Server", true));
+		this.JSInterop.SetupVoid("blazorifyMotion.replay", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Timeline>(p => {
+			p.AddChildContent("Story");
+		});
+
+		await cut.InvokeAsync(() => {
+			return cut.Instance.Play();
+		});
+
+		Assert.IsType<ElementReference>(this.JSInterop.VerifyInvoke("blazorifyMotion.replay").Arguments[0]);
+	}
+
+	/// <summary>
+	/// At places an entrance against the end of the one before: a negative value overlaps them, as in
+	/// <c>At="-200"</c> on a subtitle that starts while its headline is still arriving.
+	/// </summary>
+	[Fact]
+	public void Animate_WithAt_TellsTheScriptWhereItStarts() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp" At="-200">Subtitle</Animate>);
+
+		Assert.Equal("-200", cut.Find("div").GetAttribute("data-bm-at"));
+	}
+
+	/// <summary>
+	/// Without At an entrance starts as the one before ends, and nothing is written.
+	/// </summary>
+	[Fact]
+	public void Animate_WithoutAt_WritesNothing() {
+		var cut = this.Render(@<Animate Enter="Preset.FadeUp">Subtitle</Animate>);
+
+		Assert.False(cut.Find("div").HasAttribute("data-bm-at"));
+	}
+}

@@ -2,23 +2,143 @@
 
 Blazorify.Motion is animation for Blazor, described in C# and played by the browser's own engine.
 
-> **Status:** early preview. The public API is being designed and will change.
+An animation is written into the page's markup once and played with CSS and the Web Animations API. Nothing
+crosses the connection while it plays, and there is nothing to register or link: the package's script loads
+itself.
 
 ## Installation
-
-Install the package via NuGet:
 
 ```bash
 dotnet add package Blazorify.Motion
 ```
 
-## Documentation
+Add `@using Blazorify.Motion` to `_Imports.razor`.
 
-More details coming soon.
+## Entrances
+
+```razor
+<Animate Enter="Preset.FadeUp">
+	<h2>Arrives as it scrolls into view</h2>
+</Animate>
+
+<Animate Enter="Preset.Fade" On="Trigger.Load" Duration="800" Delay="200" Easing="Easing.Spring">
+	<p>Arrives as the page loads</p>
+</Animate>
+
+<Animate Tag="ul" Enter="Preset.FadeUp" Stagger="80">
+	<li>Each item</li>
+	<li>arrives after</li>
+	<li>the one before</li>
+</Animate>
+```
+
+`On` is `Trigger.View` (the default, once), `Trigger.Load`, or `Trigger.Scroll`, which ties the animation to the
+element's passage across the screen. Durations and delays are in milliseconds. Attributes such as `id`, `class`
+and `aria-*` reach the rendered element.
+
+## Your own keyframes
+
+```razor
+<Animate Enter="this.swing">…</Animate>
+
+@code {
+	private readonly Keyframes swing = new Keyframes()
+		.At(0, opacity: 0, x: "-3rem", rotate: -10)
+		.At(1, opacity: 1, x: "0", rotate: 0);
+}
+```
+
+Lengths are CSS lengths, rotation is in degrees. The presets are `Fade`, `FadeUp`, `FadeDown`, `FadeLeft`,
+`FadeRight`, `ZoomIn`, `SlideUp`, `SlideDown`, `SlideLeft`, `SlideRight`, `Lift`, `Grow`, `Push`, `Shake` and
+`Pulse`.
+
+## Hover and press
+
+```razor
+<Animate Hover="Preset.Lift" Press="Preset.Push">
+	<button>Buy</button>
+</Animate>
+```
+
+Hover also plays on keyboard focus, and press on Enter or Space. Leaving plays it back.
+
+## Exits
+
+```razor
+<Animate Show="this.saved" Enter="Preset.FadeUp" Exit="Preset.FadeDown">
+	<p>Saved</p>
+</Animate>
+```
+
+Setting `Show` to false plays the exit and then removes the element. Shown again mid-exit, it stays.
+
+## Timelines
+
+```razor
+<Timeline>
+	<Animate Enter="Preset.FadeUp"><h1>Headline</h1></Animate>
+	<Animate Enter="Preset.FadeUp" At="-200"><p>Starts before the headline ends</p></Animate>
+	<Animate Enter="Preset.ZoomIn"><img src="hero.png" alt="" /></Animate>
+</Timeline>
+
+<Timeline On="Trigger.Scroll" Pin="300vh">
+	…the scroll plays it while it stays at the top for 300vh
+</Timeline>
+```
+
+Each entrance starts as the one before ends, earlier or later by its `At`. The timeline's `On` decides when the
+sequence plays; the entrances' own `On` is not used. Pinned, the timeline is one screen tall.
+
+## Playing from C#
+
+```razor
+<Animate @ref="this.form">…</Animate>
+<Timeline @ref="this.hero">…</Timeline>
+
+@code {
+	private Animate? form;
+	private Timeline? hero;
+
+	private Task Reject() {
+		return this.form!.Play(Preset.Shake, duration: 400);
+	}
+
+	private Task Retell() {
+		return this.hero!.Play();
+	}
+}
+```
+
+Any element can be animated through the `IMotion` service, registered with
+`builder.Services.AddBlazorifyMotion()`:
+
+```csharp
+await this.motion.Play(this.card, Preset.Pulse);
+```
+
+## Render modes
+
+Entrances, hover, press, scroll and timelines work on static, Server and WebAssembly pages. Exits and playing
+from C# need an interactive page, Server or WebAssembly; on a static page an element with `Show="false"` is
+simply not rendered.
+
+## Reduced motion
+
+When the visitor asks the system for reduced motion, movement is dropped and what is left is a fade of at most
+200 milliseconds. An animation with no fade in it does not play.
+
+## When a browser lacks something
+
+Content is never left hidden:
+
+- Without JavaScript, everything shows as written.
+- Where the browser has no scroll-driven animations, scroll animations do not play and the content just shows.
+- A `Trigger.Load` entrance is hidden until the script reaches it, and shows anyway after 3 seconds if the script
+  never arrives.
 
 ## Prerequisites
 
-- .NET 10 SDK
+- .NET 10
 
 ## Contributing
 
