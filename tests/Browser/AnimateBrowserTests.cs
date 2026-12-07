@@ -407,6 +407,72 @@ namespace Blazorify.Motion.Tests.Browser {
 		}
 
 		/// <summary>
+		/// An entrance the interactive page re-creates, as a new <c>@key</c> does, plays again. It looked like the
+		/// prerendered copy being swapped and was left alone: Website's "play again" buttons on /motion did nothing.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Interactive_Recreated_PlaysAgain(String engine) {
+			var page = await this.OpenInteractive(engine);
+
+			await page.WaitForFunctionAsync("document.querySelector('#replayed').getAnimations().length === 0");
+			await page.EvaluateAsync("window.before = document.querySelector('#replayed')");
+			await page.Locator("#again").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#replayed') !== window.before");
+
+			Assert.Equal("running", await PlayState(page, "#replayed"));
+		}
+
+		/// <summary>
+		/// Reached by enhanced navigation, the page's prerendered markup arrives in place of the old page's, and is then
+		/// swapped for the interactive copy like on a first load: the entrance carries on rather than starting over.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task EnhancedNavigation_TurningInteractive_DoesNotReplay(String engine) {
+			var page = await this.Open(engine, "/static", new());
+
+			await page.EvaluateAsync("""
+				() => {
+					window.navigated = true;
+					window.swapped = false;
+					window.restarted = false;
+					let last = null;
+					let reached = 0;
+					let replaced = false;
+					const look = () => {
+						const leaving = document.getElementById('leaving');
+						if (leaving && last && leaving !== last) {
+							replaced = true;
+						}
+						last = leaving ?? last;
+						const time = leaving?.getAnimations()[0]?.currentTime ?? null;
+						if (time !== null) {
+							// The copy's entrance has to be as far along as the one it replaced, give or take the timer's rounding.
+							if (replaced && !window.swapped) {
+								window.swapped = true;
+								window.restarted = time < reached - 8;
+							}
+							reached = time;
+						}
+						requestAnimationFrame(look);
+					};
+					requestAnimationFrame(look);
+				}
+				""");
+			await page.Locator("#to-interactive").ClickAsync();
+			await page.WaitForFunctionAsync("window.swapped");
+			await page.WaitForTimeoutAsync(500);
+
+			Assert.True(await page.EvaluateAsync<Boolean>("window.navigated === true"), "The page was loaded, not navigated to.");
+			Assert.False(await page.EvaluateAsync<Boolean>("window.restarted"), "The entrance started over.");
+		}
+
+		/// <summary>
 		/// The script is downloaded once. C# importing it by its plain path while Blazor loaded it by its fingerprinted
 		/// one fetched it twice, and ran two copies that shared nothing.
 		/// </summary>

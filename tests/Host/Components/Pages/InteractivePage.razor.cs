@@ -7,6 +7,7 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 		private readonly IMotion motion;
 		private Boolean shown;
 		private Boolean open = true;
+		private Int32 round;
 		private Animate? form;
 		private Timeline? told;
 		private ElementReference card;
@@ -33,6 +34,10 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 
 		private Task Retell() {
 			return this.told!.Play();
+		}
+
+		private void Again() {
+			this.round++;
 		}
 	}
 }
