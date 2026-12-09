@@ -11,6 +11,9 @@ const selector = '[data-bm-enter], [data-bm-hover], [data-bm-press], [data-bm-ti
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const waiting = new WeakMap();
 const entrances = new WeakMap();
+// Elements that arrived as server markup, the only ones a page swaps for an interactive copy. Without it an element
+// the page re-creates, as a new @key does, looks the same as a swap and would never play again.
+const prerendered = new WeakSet();
 
 const viewObserver = new IntersectionObserver(entries => {
 	for (const entry of entries) {
@@ -404,6 +407,7 @@ function start() {
 	}
 
 	started = true;
+	mark();
 	scan(document.documentElement, true);
 
 	new MutationObserver(mutations => {
@@ -412,7 +416,7 @@ function start() {
 		for (const mutation of mutations) {
 			for (const node of mutation.removedNodes) {
 				for (const element of within(node)) {
-					if (element.dataset.bmState) {
+					if (element.dataset.bmState && prerendered.has(element)) {
 						gone.push({ signature: signature(element), standing: standing(element) });
 					}
 				}
@@ -513,8 +517,19 @@ export function settle(element) {
 // C# calls through this rather than importing the script itself, which would fetch and run a second copy.
 globalThis.blazorifyMotion = { play, replay, exit, settle };
 
+// Marks the server markup now on the page. Enhanced navigation calls it as soon as it has put a page's markup in,
+// before the script has seen any of it, so nothing already marked as seen is taken for server markup.
+function mark() {
+	for (const element of document.querySelectorAll(selector)) {
+		if (!element.dataset.bmState) {
+			prerendered.add(element);
+		}
+	}
+}
+
 // Blazor Web App (blazor.web.js)
-export function afterWebStarted() {
+export function afterWebStarted(blazor) {
+	blazor.addEventListener('enhancedload', mark);
 	start();
 }
 

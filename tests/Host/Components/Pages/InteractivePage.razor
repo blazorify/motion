@@ -12,6 +12,7 @@
 <button id="shake" type="button" @onclick="this.Shake">Shake</button>
 <button id="pulse" type="button" @onclick="this.Pulse">Pulse</button>
 <button id="retell" type="button" @onclick="this.Retell">Retell</button>
+<button id="again" type="button" @onclick="this.Again">Again</button>
 
 @if (this.shown) {
 	<Animate id="added" Enter="Preset.ZoomIn" Duration="2000">
@@ -26,6 +27,10 @@
 <Timeline id="told" On="Trigger.Load" @ref="this.told">
 	<Animate Enter="Preset.Fade" Duration="1000"><p>Told in turn.</p></Animate>
 </Timeline>
+
+<Animate id="replayed" @key="this.round" Enter="Preset.Fade" On="Trigger.Load" Duration="1000">
+	<p>Played again when re-created.</p>
+</Animate>
 
 <Animate id="form" @ref="this.form">
 	<p>Shaken from a component reference.</p>
