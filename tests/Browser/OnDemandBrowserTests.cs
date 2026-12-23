@@ -179,6 +179,24 @@ namespace Blazorify.Motion.Tests.Browser {
 		}
 
 		/// <summary>
+		/// The first scene of a WebAssembly page, added by a click, is held with nothing else asked of it.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WebAssembly_FirstScene_IsHeld(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain-wasm");
+
+			await Interactive(page);
+			Assert.Empty(downloads);
+			await page.Locator("#tell").ClickAsync();
+			await Held(page);
+
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
 		/// A first scene in WebAssembly is held, and GoTo asked for as it is added, before the script can have arrived,
 		/// is answered once it has.
 		/// </summary>

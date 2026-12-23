@@ -4,7 +4,7 @@ Blazorify.Motion is animation for Blazor, described in C# and played by the brow
 
 An animation is written into the page's markup once and played with CSS and the Web Animations API. Nothing
 crosses the connection while it plays, and there is nothing to register or link: the package's script loads
-itself.
+itself. A page without motion gets only a small starter; the rest is downloaded the first time a page needs it.
 
 ## Installation
 
