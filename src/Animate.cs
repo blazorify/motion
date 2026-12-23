@@ -179,6 +179,13 @@ namespace Blazorify.Motion {
 		}
 
 		/// <inheritdoc />
+		protected override void OnAfterRender(Boolean firstRender) {
+			if (this.rendered && (this.Enter ?? this.Hover ?? this.Press) is not null) {
+				_ = this.script.Load();
+			}
+		}
+
+		/// <inheritdoc />
 		protected override async Task OnAfterRenderAsync(Boolean firstRender) {
 			if (this.settlePending) {
 				this.settlePending = false;

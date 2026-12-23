@@ -332,8 +332,12 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Streaming_FirstEntrance_Plays(String engine) {
-			var (page, downloads) = await this.Open(engine, "/streaming", Flash, waitForLoad: false);
+			var (page, downloads) = await this.Open(engine, "/plain", Flash);
 
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.Locator("#to-streaming").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#pending')");
+			Assert.Empty(downloads);
 			await page.WaitForFunctionAsync("document.querySelector('#streamed')?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000)");
 			await page.EvaluateAsync("window.settled = true");
 
@@ -368,7 +372,7 @@ namespace Blazorify.Motion.Tests.Browser {
 			}
 		}
 
-		private async Task<(IPage Page, List<String> Downloads)> Open(String engine, String path, String? before = null, Int32 delay = 0, Boolean fails = false, Boolean waitForLoad = true) {
+		private async Task<(IPage Page, List<String> Downloads)> Open(String engine, String path, String? before = null, Int32 delay = 0, Boolean fails = false) {
 			var browser = await this.host.Browser(engine);
 			var context = await browser.NewContextAsync();
 			var page = await context.NewPageAsync();
@@ -400,7 +404,7 @@ namespace Blazorify.Motion.Tests.Browser {
 				await page.AddInitScriptAsync(before);
 			}
 
-			await page.GotoAsync($"{this.host.BaseUrl}{path}", new() { WaitUntil = waitForLoad ? WaitUntilState.Load : WaitUntilState.Commit });
+			await page.GotoAsync($"{this.host.BaseUrl}{path}");
 
 			return (page, downloads);
 		}
