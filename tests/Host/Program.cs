@@ -10,6 +10,9 @@ builder.Services.AddBlazorifyMotion();
 
 var app = builder.Build();
 
+// The site also answers under a folder, as an app that is not at the root of its domain does.
+app.UsePathBase("/sub");
+app.UseRouting();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AddInteractiveWebAssemblyRenderMode().AddAdditionalAssemblies(typeof(WebAssemblyPage).Assembly);

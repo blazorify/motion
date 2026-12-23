@@ -83,6 +83,13 @@ namespace Blazorify.Motion {
 		}
 
 		/// <inheritdoc />
+		protected override void OnAfterRender(Boolean firstRender) {
+			if (firstRender) {
+				_ = this.script.Load();
+			}
+		}
+
+		/// <inheritdoc />
 		protected override void BuildRenderTree(RenderTreeBuilder builder) {
 			// The script makes this element taller by the scrolling the steps take, and the scene sticks inside it.
 			builder.OpenElement(0, "div");

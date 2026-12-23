@@ -7,11 +7,8 @@ namespace Blazorify.Motion.Tests.Browser {
 	/// WebKit, the engines behind the browsers the library supports. The test pages run each animation for two
 	/// seconds, so it is still playing when it is looked at.
 	/// </summary>
-	public sealed class AnimateBrowserTests : IClassFixture<HostFixture> {
-		private readonly HostFixture host;
-
-		public AnimateBrowserTests(HostFixture host) {
-			this.host = host;
+	public sealed class AnimateBrowserTests : BrowserTests {
+		public AnimateBrowserTests(HostFixture host) : base(host) {
 		}
 
 		/// <summary>
@@ -67,14 +64,12 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Load_WithoutTheScript_ShowsAfterAWhile(String engine) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync();
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine);
 
 			await page.RouteAsync("**/Blazorify.Motion.*lib.module.js", route => {
 				return route.AbortAsync();
 			});
-			await page.GotoAsync($"{this.host.BaseUrl}/static");
+			await page.GotoAsync($"{this.Host.BaseUrl}/static");
 
 			Assert.Equal("hidden", await Visibility(page, "#load"));
 
@@ -481,9 +476,7 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Play_FromCSharp_UsesTheScriptAlreadyLoaded(String engine) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync();
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine);
 			var downloads = 0;
 
 			page.Request += (_, request) => {
@@ -491,7 +484,7 @@ namespace Blazorify.Motion.Tests.Browser {
 					downloads++;
 				}
 			};
-			await page.GotoAsync($"{this.host.BaseUrl}/interactive");
+			await page.GotoAsync($"{this.Host.BaseUrl}/interactive");
 
 			for (var attempt = 0; await page.EvaluateAsync<Int32>("document.querySelector('#form').getAnimations().length") == 0 && attempt < 50; attempt++) {
 				await page.Locator("#shake").ClickAsync();
@@ -719,15 +712,13 @@ namespace Blazorify.Motion.Tests.Browser {
 		}
 
 		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options, String? watch = null) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync(options);
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine, options);
 
 			if (watch is not null) {
 				await page.AddInitScriptAsync(watch);
 			}
 
-			await page.GotoAsync($"{this.host.BaseUrl}{path}");
+			await page.GotoAsync($"{this.Host.BaseUrl}{path}");
 
 			return page;
 		}

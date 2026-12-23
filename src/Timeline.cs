@@ -59,6 +59,13 @@ namespace Blazorify.Motion {
 		}
 
 		/// <inheritdoc />
+		protected override void OnAfterRender(Boolean firstRender) {
+			if (firstRender) {
+				_ = this.script.Load();
+			}
+		}
+
+		/// <inheritdoc />
 		protected override void BuildRenderTree(RenderTreeBuilder builder) {
 			if (this.On == Trigger.Load) {
 				builder.AddMarkupContent(0, Animate.LoadHidden);

@@ -1,0 +1,26 @@
+@page "/plain-wasm"
+@namespace Blazorify.Motion.Tests.Client.Pages
+@rendermode InteractiveWebAssembly
+
+<PageTitle>No motion until asked for, in WebAssembly</PageTitle>
+
+<button id="show" type="button" @onclick="this.Show">Show</button>
+<button id="pulse" type="button" @onclick="this.Pulse">Pulse</button>
+<button id="tell" type="button" @onclick="this.Tell">Tell</button>
+<button id="go" type="button" @onclick="this.Go">Go</button>
+
+@if (this.shown) {
+	<p id="added">Added by a click.</p>
+}
+
+<div id="card" @ref="this.card">Pulsed from the service.</div>
+
+@if (this.told) {
+	<div style="height: 1000px"></div>
+	<Scene id="scene" @ref="this.scene" StepLength="400px">
+		<SceneStep id="order">Order</SceneStep>
+		<SceneStep id="pack">Pack</SceneStep>
+		<SceneStep id="ship">Ship</SceneStep>
+	</Scene>
+	<div style="height: 2000px"></div>
+}

@@ -1,0 +1,12 @@
+@page "/streaming"
+@attribute [StreamRendering]
+
+<PageTitle>Motion that streams in</PageTitle>
+
+@if (this.arrived) {
+	<Animate id="streamed" Enter="Preset.FadeUp" Duration="2000">
+		<p>Arrived after the page.</p>
+	</Animate>
+} else {
+	<p id="pending">Waiting.</p>
+}

@@ -1,19 +1,39 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
 namespace Blazorify.Motion {
 	/// <summary>
-	/// The animations C# starts: exits and plays from code. They go to the copy of the script Blazor already loaded
-	/// as an initializer, which publishes itself as <c>blazorifyMotion</c>; importing it again would fetch a second
-	/// copy that shares nothing with the first.
+	/// The animations C# starts: exits and plays from code. They go to the starter Blazor already loaded as an
+	/// initializer, which publishes itself as <c>blazorifyMotion</c> and loads the script that animates when it is first
+	/// needed; importing that here would fetch a second copy that shares nothing with the first.
 	/// </summary>
 	internal sealed class MotionScript {
+		// One runtime is one page, and once there the script stays, so it is asked for once however many components do.
+		private static readonly ConditionalWeakTable<IJSRuntime, Object> asked = [];
+
 		private readonly IJSRuntime js;
 
 		public MotionScript(IJSRuntime js) {
 			this.js = js;
+		}
+
+		/// <summary>
+		/// Asks for the script that animates, for an element rendered after the page loaded, which nothing in the
+		/// browser watches for. Never throws, as the components do not wait for it.
+		/// </summary>
+		public async Task Load() {
+			if (!asked.TryAdd(this.js, new Object())) {
+				return;
+			}
+
+			try {
+				await this.js.InvokeVoidAsync("blazorifyMotion.load").ConfigureAwait(false);
+			} catch (Exception) {
+				// The starter is not there or the visitor has left, and the content simply shows.
+			}
 		}
 
 		/// <summary>

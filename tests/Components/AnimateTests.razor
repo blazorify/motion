@@ -299,4 +299,54 @@
 		Assert.Equal(400, json.GetProperty("duration").GetInt32());
 		Assert.Equal(6, json.GetProperty("keyframes").GetArrayLength());
 	}
+
+	/// <summary>
+	/// Nothing in the browser watches for what an interactive page renders, so the components ask for the script
+	/// themselves: once, however many there are.
+	/// </summary>
+	[Fact]
+	public void Rendered_AsksForTheScriptOnce() {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.load").SetVoidResult();
+
+		this.Render(@<Timeline><Animate Enter="Preset.Fade" /><Animate Hover="Preset.Lift" /></Timeline>);
+		this.Render(@<Scene><SceneStep /></Scene>);
+
+		js.VerifyInvoke("blazorifyMotion.load", 1);
+	}
+
+	/// <summary>
+	/// An element with nothing in its markup to animate, as one that only leaves with an exit, needs no script yet.
+	/// Given an entrance later, it does.
+	/// </summary>
+	[Fact]
+	public void Animate_WithNothingToAnimate_DoesNotAskForTheScript() {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.load").SetVoidResult();
+		var cut = this.Render<Animate>(p => {
+			p.Add(a => a.Exit, Preset.Fade);
+		});
+
+		js.VerifyNotInvoke("blazorifyMotion.load");
+
+		cut.Render(p => {
+			p.Add(a => a.Press, Preset.Push);
+		});
+
+		js.VerifyInvoke("blazorifyMotion.load", 1);
+	}
+
+	/// <summary>
+	/// Nothing waits for the answer, so a script that cannot be asked for, as when the starter was blocked or the visitor
+	/// has left, must not surface as an unobserved error in the app.
+	/// </summary>
+	[Fact]
+	public async Task AskingForTheScript_WhenItFails_DoesNotThrow() {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.load").SetException(new JSException("blazorifyMotion is not defined"));
+
+		await new MotionScript(js.JSRuntime).Load();
+
+		js.VerifyInvoke("blazorifyMotion.load", 1);
+	}
 }

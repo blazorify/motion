@@ -7,13 +7,10 @@ namespace Blazorify.Motion.Tests.Browser {
 	/// WebKit. On the test page it sits 1000px below a 60px sticky header and each step takes 400px of scrolling, so it
 	/// is held from 1000px to 2200px down.
 	/// </summary>
-	public sealed class SceneBrowserTests : IClassFixture<HostFixture> {
+	public sealed class SceneBrowserTests : BrowserTests {
 		private const Int32 Begin = 1000;
 
-		private readonly HostFixture host;
-
-		public SceneBrowserTests(HostFixture host) {
-			this.host = host;
+		public SceneBrowserTests(HostFixture host) : base(host) {
 		}
 
 		/// <summary>
@@ -496,15 +493,13 @@ namespace Blazorify.Motion.Tests.Browser {
 		}
 
 		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options, String? before = null) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync(options);
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine, options);
 
 			if (before is not null) {
 				await page.AddInitScriptAsync(before);
 			}
 
-			await page.GotoAsync($"{this.host.BaseUrl}{path}");
+			await page.GotoAsync($"{this.Host.BaseUrl}{path}");
 
 			return page;
 		}

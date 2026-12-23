@@ -7,11 +7,8 @@ namespace Blazorify.Motion.Tests.Browser {
 	/// WebKit. The example behind all of them is a title in a fixed header that fades in over the last 96px before its
 	/// section reaches the top of the screen.
 	/// </summary>
-	public sealed class ScrollRangeBrowserTests : IClassFixture<HostFixture> {
-		private readonly HostFixture host;
-
-		public ScrollRangeBrowserTests(HostFixture host) {
-			this.host = host;
+	public sealed class ScrollRangeBrowserTests : BrowserTests {
+		public ScrollRangeBrowserTests(HostFixture host) : base(host) {
 		}
 
 		/// <summary>
@@ -457,15 +454,13 @@ namespace Blazorify.Motion.Tests.Browser {
 		}
 
 		private async Task<IPage> Open(String engine, String path, BrowserNewContextOptions options, String? before = null) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync(options);
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine, options);
 
 			if (before is not null) {
 				await page.AddInitScriptAsync(before);
 			}
 
-			await page.GotoAsync($"{this.host.BaseUrl}{path}");
+			await page.GotoAsync($"{this.Host.BaseUrl}{path}");
 
 			return page;
 		}
