@@ -1,0 +1,55 @@
+@page "/steps-options"
+
+<PageTitle>Scroll scene options</PageTitle>
+
+<style>
+	body { margin: 0; }
+	header { position: sticky; top: 0; height: 60px; background: white; }
+	.step { height: 80px; opacity: 0.3; }
+	.step.bm-current { opacity: 1; }
+</style>
+
+<header>Header</header>
+
+<nav style="position: fixed; top: 0; left: 0; width: 10px; height: 100vh"></nav>
+
+<section>
+	<header style="height: 90px">Sticks in its own section only</header>
+</section>
+
+<div style="height: 1000px"></div>
+
+<Scene id="defaults">
+	<SceneStep class="step">One</SceneStep>
+	<SceneStep class="step">Two</SceneStep>
+</Scene>
+
+<div style="height: 1000px"></div>
+
+<Scene id="chosen" Top="5rem" MinHeight="600px" Phones="true" StepLength="50vh">
+	<SceneStep class="step">One</SceneStep>
+	<SceneStep class="step">Two</SceneStep>
+</Scene>
+
+<div style="height: 1000px"></div>
+
+<Scene id="broken" StepLength="long">
+	<SceneStep class="step">One</SceneStep>
+	<SceneStep class="step">Two</SceneStep>
+</Scene>
+
+<div style="height: 1000px"></div>
+
+<div style="overflow: hidden">
+	<Scene id="clipped">
+		<SceneStep class="step">One</SceneStep>
+		<SceneStep class="step">Two</SceneStep>
+	</Scene>
+</div>
+
+<div style="height: 1000px"></div>
+
+<Scene id="last" StepLength="300px">
+	<SceneStep class="step">One</SceneStep>
+	<SceneStep id="last-two" class="step">Two</SceneStep>
+</Scene>

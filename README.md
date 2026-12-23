@@ -111,6 +111,54 @@ Setting `Show` to false plays the exit and then removes the element. Shown again
 Each entrance starts as the one before ends, earlier or later by its `At`. The timeline's `On` decides when the
 sequence plays; the entrances' own `On` is not used. Pinned, the timeline is one screen tall.
 
+## Scenes
+
+A scene stays on the screen while the scroll goes through its steps one by one.
+
+```razor
+<Scene>
+	<SceneStep class="step">
+		<SceneButton>Order</SceneButton>
+		<p>Pick what you need.</p>
+	</SceneStep>
+	<SceneStep class="step">
+		<SceneButton>Pack</SceneButton>
+		<p>We box it the same day.</p>
+	</SceneStep>
+</Scene>
+```
+
+```css
+.step { opacity: 0.3; }
+.step.bm-current { opacity: 1; }
+.bar { scale: var(--bm-progress) 1; }
+```
+
+The current step has the class `bm-current`. `--bm-progress` runs from 0 to 1, on the scene over all of its steps and
+on a step over that step's own scrolling. A visitor who stops part way through a step is taken to its end, the way
+they were going. `SceneButton` scrolls to the step it is in, on a static page too, and so does the keyboard reaching
+into a step.
+
+| Parameter | Default | |
+|---|---|---|
+| `Top` | under the sticky or fixed header | How far from the top of the screen the scene stays |
+| `StepLength` | `80vh` | How much scrolling each step takes |
+| `MinHeight` | none | The lowest window the scene is held in |
+| `Phones` | `false` | Whether it is held in windows narrower than 768px too |
+| `StepChanged` | | Raised with the step that has become current, on an interactive page |
+
+```razor
+<Scene @ref="this.scene" Top="72px" MinHeight="600px" StepChanged="this.OnStep">…</Scene>
+```
+
+```csharp
+await this.scene.GoTo(2);
+```
+
+`GoTo` and `StepChanged` count steps from 0. The scene is as tall as its content. It is plain content, with every step
+current and all progress 1, on phones, where the window is too low to show all of it, with reduced motion, in a browser
+without scroll-driven animations, and inside an element that scrolls or hides its overflow.
+
 ## Playing from C#
 
 ```razor

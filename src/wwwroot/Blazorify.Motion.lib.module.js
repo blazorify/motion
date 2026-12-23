@@ -179,9 +179,21 @@ function bind(element) {
 // Every scroll entrance, and what it was last tied to.
 const followed = new Map();
 
-// Holds an element where it ends up, over the animation moving it, while the page is measured. Made on first use, as
-// a browser too old for scroll timelines may not have it either.
-let inPlace = null;
+// The rules the script itself needs: one holds an element where it ends up, over the animation moving it, while the
+// page is measured, the other keeps a held scene on the screen. Made on first use, as a browser too old for scroll
+// timelines may not have it either.
+let rules = null;
+
+function addRules() {
+	if (rules === null) {
+		rules = new CSSStyleSheet();
+		rules.replaceSync(`
+			[data-bm-in-place] { transform: none !important; }
+			[data-bm-held] > :first-child { position: sticky !important; top: var(--bm-top) !important; }
+		`);
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];
+	}
+}
 
 function findTarget(element) {
 	const selector = element.dataset.bmTarget;
@@ -248,11 +260,7 @@ function reach(subject, scroller) {
 		return a.effect.target;
 	});
 
-	if (inPlace === null) {
-		inPlace = new CSSStyleSheet();
-		inPlace.replaceSync('[data-bm-in-place] { transform: none !important; }');
-		document.adoptedStyleSheets = [...document.adoptedStyleSheets, inPlace];
-	}
+	addRules();
 
 	for (const element of moved) {
 		element.dataset.bmInPlace = '';
@@ -342,39 +350,57 @@ function follow(element, resized) {
 		link.animation = element.animate(motion.keyframes, { timeline, ...range, easing: 'linear', fill: 'both' });
 	}
 
-	const old = previous?.animation;
-
-	if (same && old && link.animation !== null) {
-		// The new one takes hold a frame later; until then the old one keeps the content from flashing up.
-		link.animation.ready.catch(() => {}).then(() => {
-			old.cancel();
-		});
+	if (same && link.animation !== null) {
+		handOver(previous.animation, link.animation);
 	} else {
-		old?.cancel();
+		previous?.animation?.cancel();
 	}
 }
 
-// The elements whose size decides where a range ends: its target, and everything beside it and beside what it is in.
+// Cancels an animation once the one that takes its place has taken hold, a frame later. Until then the old one keeps
+// the content from flashing up.
+function handOver(old, animation) {
+	if (old) {
+		animation.ready.catch(() => {}).then(() => {
+			old.cancel();
+		});
+	}
+}
+
+// The elements whose size decides where a range or a scene ends: its target or content, and everything beside it and
+// beside what it is in.
 // The page's own box is not enough, as one with a set height does not grow with its content.
 const sized = new Set();
 const sizeObserver = new ResizeObserver(() => {
 	followAll(true);
+
+	// Holding a scene changes the page's size, which has to wait for the next frame.
+	requestAnimationFrame(() => {
+		holdAll(true);
+	});
 });
 
 // Returns whether an element watched until now has left, which no size change tells of.
 function watchSizes() {
 	const wanted = new Set();
+	const measured = [...scenes.keys()].map(t => {
+		return t.firstElementChild;
+	});
 
 	for (const [element, link] of followed) {
 		if (link.subject !== null && (element.dataset.bmFrom !== undefined || element.dataset.bmTo !== undefined)) {
-			wanted.add(link.subject);
+			measured.push(link.subject);
+		}
+	}
 
-			for (let parent = link.subject.parentElement; parent !== null; parent = parent.parentElement) {
-				wanted.add(parent);
+	for (const subject of measured) {
+		wanted.add(subject);
 
-				for (const child of parent.children) {
-					wanted.add(child);
-				}
+		for (let parent = subject.parentElement; parent !== null; parent = parent.parentElement) {
+			wanted.add(parent);
+
+			for (const child of parent.children) {
+				wanted.add(child);
 			}
 		}
 	}
@@ -419,8 +445,372 @@ function followAll(resized) {
 	for (const element of present) {
 		follow(element, resized);
 	}
+}
 
-	if (watchSizes() && !resized) {
+// A scene is an element of its own, the track, around the content. Held, the track is made taller by the scrolling the
+// steps take and the content sticks inside it, so it stays on the screen for exactly that much scrolling. Otherwise
+// both are left as they were rendered, with every step current.
+const scenes = new Map();
+const phone = window.matchMedia('(max-width: 767.98px)');
+
+// How far from a step's end still counts as being there: a browser rounds where it scrolls to.
+const slack = 2;
+
+const stepEvent = {
+	createEventArgs: e => {
+		return { step: e.detail };
+	},
+};
+
+function stepsOf(track) {
+	return [...track.querySelectorAll('[data-bm-step]')].filter(s => {
+		return s.closest('[data-bm-scene]') === track;
+	});
+}
+
+// How much of the top of the screen the page's sticky or fixed header takes. One that sticks inside a part of the page
+// the scene is not in will have scrolled away by then, and one half a screen tall is a sidebar.
+function headerHeight(track) {
+	const candidates = new Set();
+
+	for (const header of document.querySelectorAll('header, nav, [role="banner"]')) {
+		for (let element = header; element !== null && !element.contains(track) && !track.contains(element); element = element.parentElement) {
+			candidates.add(element);
+		}
+	}
+
+	return [...candidates].reduce((height, element) => {
+		const style = getComputedStyle(element);
+		const top = parseFloat(style.top);
+
+		if (!['sticky', 'fixed'].includes(style.position) || Number.isNaN(top) || element.offsetHeight > window.innerHeight / 2) {
+			return height;
+		}
+
+		if (style.position === 'sticky' && element.parentElement.getBoundingClientRect().bottom < track.getBoundingClientRect().bottom) {
+			return height;
+		}
+
+		return top < window.innerHeight / 2 ? Math.max(height, top + element.offsetHeight) : height;
+	}, 0);
+}
+
+// How far the scroll is into a held scene, in pixels.
+function position(track, scene) {
+	return scene.top - track.getBoundingClientRect().top;
+}
+
+function currentStep(track, scene) {
+	const index = Math.floor((position(track, scene) + slack) / scene.length);
+
+	return Math.min(Math.max(index, 0), scene.steps.length - 1);
+}
+
+// Only what differs is written: writing a class sets off the observer that watches for it.
+function setCurrent(steps, isCurrent) {
+	steps.forEach((step, index) => {
+		if (step.classList.contains('bm-current') !== isCurrent(index)) {
+			step.classList.toggle('bm-current', isCurrent(index));
+		}
+	});
+}
+
+function show(track, scene) {
+	scene.current = currentStep(track, scene);
+	// The step it is part way through or at the end of, when it rests at one, to come back to if a length changes.
+	scene.rest = Math.abs(position(track, scene) - (Math.round(position(track, scene) / scene.length) * scene.length)) <= slack
+		? Math.round(position(track, scene) / scene.length)
+		: null;
+	scene.seen = window.scrollY;
+
+	setCurrent(scene.steps, index => {
+		return index === scene.current;
+	});
+
+	if (scene.current !== scene.told) {
+		scene.told = scene.current;
+		// Blazor hears of its own events only as they bubble up to the document.
+		track.dispatchEvent(new CustomEvent('bmstep', { bubbles: true, detail: scene.current }));
+	}
+}
+
+// Runs --bm-progress on an element from 0 to 1 over a stretch of scroll, counted from where the track's top edge meets
+// the top of the screen.
+function runProgress(scene, element, track, start, end) {
+	const range = { rangeStart: `exit-crossing ${start}px`, rangeEnd: `exit-crossing ${end}px` };
+	const previous = scene.progress.get(element);
+
+	if (previous?.range.rangeStart === range.rangeStart && previous.range.rangeEnd === range.rangeEnd) {
+		return;
+	}
+
+	const animation = element.animate({ '--bm-progress': [0, 1] }, {
+		timeline: new ViewTimeline({ subject: track, inset: '0px' }),
+		...range,
+		easing: 'linear',
+		fill: 'both',
+	});
+
+	handOver(previous?.animation, animation);
+	scene.progress.set(element, { range, animation });
+}
+
+function letGo(track, scene) {
+	delete track.dataset.bmHeld;
+	track.style.removeProperty('height');
+	track.style.removeProperty('--bm-top');
+
+	for (const { animation } of scene.progress.values()) {
+		animation.cancel();
+	}
+
+	scene.progress.clear();
+	scene.held = false;
+	setCurrent(scene.steps, () => {
+		return true;
+	});
+}
+
+// Whether the scene can be held here, having laid it out as held to find out.
+function layOut(track, scene) {
+	const { bmTop, bmMinHeight, bmPhones, bmStepLength } = track.dataset;
+	const content = track.firstElementChild;
+
+	if (reducedMotion.matches || (phone.matches && bmPhones === undefined) || scene.steps.length === 0) {
+		return false;
+	}
+
+	const measured = pixels(track, [bmTop, bmMinHeight, bmStepLength]);
+
+	if (measured === null || measured[2] <= 0 || window.innerHeight < (measured[1] ?? 0)) {
+		return false;
+	}
+
+	// An ancestor that scrolls or hides its overflow keeps the content from sticking to the screen.
+	if (new ViewTimeline({ subject: track }).source !== document.scrollingElement) {
+		return false;
+	}
+
+	addRules();
+	scene.top = measured[0] ?? headerHeight(track);
+	scene.length = measured[2];
+	track.dataset.bmHeld = '';
+	track.style.setProperty('--bm-top', `${scene.top}px`);
+	setCurrent(scene.steps, index => {
+		return index === currentStep(track, scene);
+	});
+
+	if (scene.top + content.offsetHeight > document.documentElement.clientHeight) {
+		return false;
+	}
+
+	const scrolling = scene.steps.length * scene.length;
+
+	track.style.height = `${content.offsetHeight + parseFloat(getComputedStyle(content).marginBottom) + scrolling}px`;
+
+	// Where the page ends before the last step does, the steps share the scrolling there is.
+	scene.length = Math.min(scrolling, reach(track, document.scrollingElement) + scene.top) / scene.steps.length;
+
+	return scene.length > 2 * slack;
+}
+
+function hold(track, scene) {
+	const { held, length, rest, seen } = scene;
+
+	if (!layOut(track, scene)) {
+		letGo(track, scene);
+		return;
+	}
+
+	scene.held = true;
+
+	// Steps of another length move under the visitor, who stays at the one they were at.
+	if (held && rest !== null && rest >= 0 && rest <= scene.steps.length && length !== scene.length && seen === window.scrollY) {
+		window.scrollTo({ top: window.scrollY - position(track, scene) + (rest * scene.length), behavior: 'instant' });
+	}
+
+	for (const [element, { animation }] of scene.progress) {
+		if (element !== track.firstElementChild && !scene.steps.includes(element)) {
+			animation.cancel();
+			scene.progress.delete(element);
+		}
+	}
+
+	runProgress(scene, track.firstElementChild, track, -scene.top, (scene.steps.length * scene.length) - scene.top);
+	scene.steps.forEach((step, index) => {
+		runProgress(scene, step, track, (index * scene.length) - scene.top, ((index + 1) * scene.length) - scene.top);
+	});
+	show(track, scene);
+
+	if (!held) {
+		finish(track, scene);
+	}
+}
+
+// Blazor writes a step's whole class when the page changes it, and every step is current in what it writes.
+const classObserver = new MutationObserver(() => {
+	for (const scene of scenes.values()) {
+		setCurrent(scene.steps, index => {
+			return !scene.held || index === scene.current;
+		});
+	}
+});
+
+// Holds every scene that can be, and lets go of the others. Measured again only when something about it changed.
+function holdAll(resized) {
+	if (!('ViewTimeline' in window && 'onscrollend' in window && 'registerProperty' in CSS)) {
+		return;
+	}
+
+	const tracks = [...document.querySelectorAll('[data-bm-scene]')];
+	const heights = [];
+
+	for (const [track, scene] of scenes) {
+		if (!tracks.includes(track)) {
+			for (const { animation } of scene.progress.values()) {
+				animation.cancel();
+			}
+
+			heights.push(track.style.height);
+			scenes.delete(track);
+		}
+	}
+
+	for (const track of tracks) {
+		const { bmTop, bmMinHeight, bmPhones, bmStepLength } = track.dataset;
+		const key = JSON.stringify([bmTop, bmMinHeight, bmPhones, bmStepLength]);
+		const steps = stepsOf(track);
+		let scene = scenes.get(track);
+
+		if (scene === undefined) {
+			scene = { held: false, told: 0, rest: null, steps: [], progress: new Map() };
+			scenes.set(track, scene);
+			// The copy a page swaps in starts as tall as the one it replaces, or the browser would scroll back to fit.
+			track.style.height = heights.shift() ?? '';
+		}
+
+		const same = scene.key === key && scene.steps.length === steps.length && steps.every((s, index) => {
+			return s === scene.steps[index];
+		});
+
+		// Enhanced navigation takes away what the server did not write.
+		if (same && !resized && scene.held === (track.dataset.bmHeld !== undefined)) {
+			continue;
+		}
+
+		scene.key = key;
+		scene.steps = steps;
+
+		for (const step of steps) {
+			classObserver.observe(step, { attributeFilter: ['class'] });
+		}
+
+		hold(track, scene);
+	}
+}
+
+function goToPosition(track, scene, index) {
+	window.scrollTo({ top: window.scrollY - position(track, scene) + (index * scene.length), behavior: 'smooth' });
+}
+
+function goToStep(track, step) {
+	const scene = scenes.get(track);
+
+	if (step === undefined) {
+		return;
+	}
+
+	if (scene?.held) {
+		goToPosition(track, scene, scene.steps.indexOf(step));
+		return;
+	}
+
+	const box = step.getBoundingClientRect();
+	const top = headerHeight(track);
+
+	if (box.top < top || box.bottom > window.innerHeight) {
+		window.scrollTo({ top: window.scrollY + box.top - top, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+	}
+}
+
+let scrolled = 0;
+let down = true;
+
+// A visitor who stops part way through a step is taken to its end, the way they were going. Going back to the nearer end
+// would undo every turn of the wheel and press of an arrow key too short for a whole step.
+function finish(track, scene) {
+	const at = position(track, scene);
+	const part = at / scene.length;
+
+	if (at > slack && at < (scene.steps.length * scene.length) - slack && Math.abs(at - (Math.round(part) * scene.length)) > slack) {
+		goToPosition(track, scene, down ? Math.ceil(part) : Math.floor(part));
+	}
+}
+
+function heldScenes() {
+	return [...scenes].filter(([, scene]) => {
+		return scene.held;
+	});
+}
+
+function listen() {
+	scrolled = window.scrollY;
+
+	if ('registerProperty' in CSS) {
+		// 1 wherever nothing sets it, so a bar drawn from it is full in a scene that is plain content.
+		CSS.registerProperty({ name: '--bm-progress', syntax: '<number>', inherits: true, initialValue: '1' });
+	}
+
+	reducedMotion.addEventListener('change', () => {
+		update(true);
+	});
+
+	// Tells which step is current and which way the scroll goes. Progress is the browser's to run.
+	window.addEventListener('scroll', () => {
+		if (window.scrollY !== scrolled) {
+			down = window.scrollY > scrolled;
+			scrolled = window.scrollY;
+		}
+
+		for (const [track, scene] of heldScenes()) {
+			show(track, scene);
+		}
+	}, { passive: true });
+
+	document.addEventListener('scrollend', () => {
+		for (const [track, scene] of heldScenes()) {
+			finish(track, scene);
+		}
+	});
+
+	document.addEventListener('click', e => {
+		const step = e.target.closest?.('[data-bm-go]')?.closest('[data-bm-step]');
+		const track = step?.closest('[data-bm-scene]');
+
+		if (track) {
+			goToStep(track, step);
+		}
+	});
+
+	// The keyboard reaching into a step brings that step up; a press is the button's own to answer.
+	document.addEventListener('focusin', e => {
+		const step = e.target.closest?.('[data-bm-step]');
+		const track = step?.closest('[data-bm-scene]');
+		const scene = scenes.get(track);
+
+		if (scene?.held && e.target.matches(':focus-visible') && scene.steps.indexOf(step) !== scene.current) {
+			goToStep(track, step);
+		}
+	});
+}
+
+// Brings all that the scroll drives in line with the page as it now is.
+function update(resized) {
+	holdAll(resized);
+	followAll(resized);
+
+	if ('ViewTimeline' in window && watchSizes() && !resized) {
+		holdAll(true);
 		followAll(true);
 	}
 }
@@ -634,9 +1024,14 @@ function start() {
 	started = true;
 	mark();
 	scan(document.documentElement, true);
-	followAll(false);
+	listen();
+	update(false);
 
 	new MutationObserver(mutations => {
+		// First, as anything that measured the page before a swapped scene is held again would see it short, and the
+		// browser would scroll back to fit.
+		holdAll(false);
+
 		const gone = [];
 
 		for (const mutation of mutations) {
@@ -667,15 +1062,18 @@ function start() {
 			}
 		}
 
-		followAll(false);
+		update(false);
 	}).observe(document, {
 		childList: true,
 		subtree: true,
-		attributeFilter: ['id', 'data-bm-enter', 'data-bm-on', 'data-bm-target', 'data-bm-from', 'data-bm-to'],
+		attributeFilter: [
+			'id', 'data-bm-enter', 'data-bm-on', 'data-bm-target', 'data-bm-from', 'data-bm-to',
+			'data-bm-top', 'data-bm-min-height', 'data-bm-phones', 'data-bm-step-length',
+		],
 	});
 
 	window.addEventListener('resize', () => {
-		followAll(true);
+		update(true);
 	});
 }
 
@@ -750,8 +1148,13 @@ export function settle(element) {
 	exits.get(element)?.cancel();
 }
 
+// Called from C#: Scene.GoTo.
+export function goTo(track, index) {
+	goToStep(track, stepsOf(track)[index] ?? stepsOf(track).at(-1));
+}
+
 // C# calls through this rather than importing the script itself, which would fetch and run a second copy.
-globalThis.blazorifyMotion = { play, replay, exit, settle };
+globalThis.blazorifyMotion = { play, replay, exit, settle, goTo };
 
 // Marks the server markup now on the page. Enhanced navigation calls it as soon as it has put a page's markup in,
 // before the script has seen any of it, so nothing already marked as seen is taken for server markup.
@@ -767,12 +1170,14 @@ function mark() {
 export function afterWebStarted(blazor) {
 	blazor.addEventListener('enhancedload', () => {
 		mark();
-		followAll(false);
+		update(false);
 	});
+	blazor.registerCustomEventType('bmstep', stepEvent);
 	start();
 }
 
 // Standalone WebAssembly, Server (blazor.server.js) and Hybrid
-export function afterStarted() {
+export function afterStarted(blazor) {
+	blazor.registerCustomEventType('bmstep', stepEvent);
 	start();
 }

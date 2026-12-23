@@ -1,0 +1,116 @@
+@inherits BunitContext
+
+@code {
+	/// <summary>
+	/// What the script needs is written into the markup once, on an element of the scene's own, so a static page
+	/// carries it. Attributes the scene does not know reach the element around the steps.
+	/// </summary>
+	[Fact]
+	public void Scene_WithEverySetting_DescribesThemInTheMarkup() {
+		var cut = this.Render(@<Scene class="story" Top="72px" MinHeight="600px" Phones="true" StepLength="50vh"><SceneStep>Order</SceneStep></Scene>);
+
+		var scene = cut.Find(".story");
+		var track = scene.ParentElement!;
+
+		Assert.True(track.HasAttribute("data-bm-scene"));
+		Assert.Equal("72px", track.GetAttribute("data-bm-top"));
+		Assert.Equal("600px", track.GetAttribute("data-bm-min-height"));
+		Assert.Equal("50vh", track.GetAttribute("data-bm-step-length"));
+		Assert.True(track.HasAttribute("data-bm-phones"));
+		Assert.Equal("Order", scene.TextContent);
+	}
+
+	/// <summary>
+	/// Left out, a step takes 80vh of scrolling, phones get plain content, and the rest is the script's to find.
+	/// </summary>
+	[Fact]
+	public void Scene_WithNoSettings_UsesTheDefaults() {
+		var cut = this.Render(@<Scene><SceneStep>Order</SceneStep></Scene>);
+
+		var track = cut.Find("[data-bm-scene]");
+
+		Assert.Equal("80vh", track.GetAttribute("data-bm-step-length"));
+		Assert.False(track.HasAttribute("data-bm-top"));
+		Assert.False(track.HasAttribute("data-bm-min-height"));
+		Assert.False(track.HasAttribute("data-bm-phones"));
+		Assert.False(track.HasAttribute("style"));
+	}
+
+	/// <summary>
+	/// Every step is written as current, and only a scene that is held picks one. A page that dims the steps that are
+	/// not current would otherwise stay dimmed on a phone or without the script.
+	/// </summary>
+	[Fact]
+	public void SceneStep_InTheMarkup_IsCurrent() {
+		var cut = this.Render(@<Scene><SceneStep id="order">Order</SceneStep><SceneStep id="pack" class="card">Pack</SceneStep></Scene>);
+
+		Assert.Equal("bm-current", cut.Find("#order").GetAttribute("class"));
+		Assert.Equal("card bm-current", cut.Find("#pack").GetAttribute("class"));
+		Assert.True(cut.Find("#pack").HasAttribute("data-bm-step"));
+	}
+
+	/// <summary>
+	/// The button is a real one that submits no form, with the attributes a site gives it.
+	/// </summary>
+	[Fact]
+	public void SceneButton_RendersAButton() {
+		var cut = this.Render(@<SceneButton class="btn" aria-label="Go to order">Order</SceneButton>);
+
+		var button = cut.Find("button");
+
+		Assert.Equal("button", button.GetAttribute("type"));
+		Assert.Equal("btn", button.GetAttribute("class"));
+		Assert.Equal("Go to order", button.GetAttribute("aria-label"));
+		Assert.True(button.HasAttribute("data-bm-go"));
+		Assert.Equal("Order", button.TextContent);
+	}
+
+	/// <summary>
+	/// GoTo hands the step to the script, which knows where it is on the page.
+	/// </summary>
+	[Fact]
+	public async Task Scene_GoTo_HandsTheStepToTheScript() {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.goTo", _ => {
+			return true;
+		}).SetVoidResult();
+		var cut = this.Render<Scene>();
+
+		await cut.InvokeAsync(() => {
+			return cut.Instance.GoTo(2);
+		});
+
+		Assert.Equal(2, js.VerifyInvoke("blazorifyMotion.goTo").Arguments[1]);
+	}
+
+	/// <summary>
+	/// There is no step before the first, so asking for one is a mistake worth hearing about.
+	/// </summary>
+	[Fact]
+	public async Task Scene_GoToANegativeStep_Throws() {
+		var cut = this.Render<Scene>();
+
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => {
+			return cut.InvokeAsync(() => {
+				return cut.Instance.GoTo(-1);
+			});
+		});
+	}
+
+	/// <summary>
+	/// The step the script reports reaches the page's own handler.
+	/// </summary>
+	[Fact]
+	public async Task Scene_StepReported_RaisesStepChanged() {
+		var reached = -1;
+		var cut = this.Render<Scene>(p => {
+			p.Add(s => s.StepChanged, (Int32 step) => {
+				reached = step;
+			});
+		});
+
+		await cut.Find("[data-bm-scene]").TriggerEventAsync("onbmstep", new SceneStepEventArgs { Step = 2 });
+
+		Assert.Equal(2, reached);
+	}
+}
