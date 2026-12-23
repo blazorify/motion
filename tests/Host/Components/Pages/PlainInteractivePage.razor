@@ -1,0 +1,49 @@
+@page "/plain-interactive"
+@rendermode InteractiveServer
+
+<PageTitle>No motion until asked for</PageTitle>
+
+<style>
+	body { margin: 0; }
+	header { position: sticky; top: 0; height: 60px; background: white; }
+	.step { height: 80px; }
+</style>
+
+<header>
+	<button id="show" type="button" @onclick="this.Show">Show</button>
+	<button id="pulse" type="button" @onclick="this.Pulse">Pulse</button>
+	<button id="tell" type="button" @onclick="this.Tell">Tell</button>
+	<button id="enter" type="button" @onclick="this.Enter">Enter</button>
+	<button id="toggle" type="button" @onclick="this.Toggle">Toggle</button>
+	<button id="again" type="button" @onclick="this.Again">Again</button>
+	<button id="go" type="button" @onclick="this.Go">Go</button>
+	<span id="reached">@String.Join(",", this.reached)</span>
+	@if (this.shown) {
+		<span id="added">Added by a click.</span>
+	}
+</header>
+
+<div id="card" @ref="this.card">Pulsed from the service.</div>
+
+<Animate id="leaving" Show="this.open" Exit="Preset.FadeDown" Duration="1000">
+	<p>Leaves with an exit.</p>
+</Animate>
+
+@if (this.entered) {
+	<Animate id="entering" @key="this.round" Enter="Preset.FadeUp" Duration="2000">
+		<p>In view as it is added.</p>
+	</Animate>
+	<Animate id="form" Enter="Preset.Fade" On="Trigger.Load" Duration="2000">
+		<input id="name" @ref="this.name" />
+	</Animate>
+}
+
+@if (this.told) {
+	<div style="height: 1000px"></div>
+	<Scene id="scene" @ref="this.scene" StepLength="400px" StepChanged="this.OnStep">
+		<SceneStep id="order" class="step">Order</SceneStep>
+		<SceneStep id="pack" class="step">Pack</SceneStep>
+		<SceneStep id="ship" class="step">Ship</SceneStep>
+	</Scene>
+	<div style="height: 2000px"></div>
+}

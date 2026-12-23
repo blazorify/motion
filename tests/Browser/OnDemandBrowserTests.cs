@@ -1,0 +1,408 @@
+using Microsoft.Playwright;
+using Xunit;
+
+namespace Blazorify.Motion.Tests.Browser {
+	/// <summary>
+	/// A page without motion gets only the small starter, and the script that animates arrives with the first element
+	/// that needs it, however that element gets on the page, in Chromium, Firefox and WebKit.
+	/// </summary>
+	public sealed class OnDemandBrowserTests : IClassFixture<HostFixture> {
+		private const String Script = "**/_content/Blazorify.Motion/motion*.js*";
+
+		// Keeps what the library itself listens to and observes, told apart by the file the call comes from.
+		private const String Watch = """
+			window.kept = [];
+			const ours = () => new Error().stack.includes('_content/Blazorify.Motion/');
+			const listen = EventTarget.prototype.addEventListener;
+			EventTarget.prototype.addEventListener = function (name, ...rest) {
+				if (ours()) window.kept.push(name);
+				return listen.call(this, name, ...rest);
+			};
+			for (const observer of ['MutationObserver', 'IntersectionObserver', 'ResizeObserver']) {
+				const observe = window[observer].prototype.observe;
+				window[observer].prototype.observe = function (...args) {
+					if (ours()) window.kept.push(observer);
+					return observe.apply(this, args);
+				};
+			}
+			""";
+
+		// Whether an element showed in full before its entrance hid it. Read after the frame is painted.
+		private const String Flash = """
+			window.flashed = [];
+			window.found = [];
+			const look = () => {
+				for (const id of ['above', 'load', 'entering', 'form', 'streamed']) {
+					const element = document.getElementById(id);
+					if (element) {
+						const style = getComputedStyle(element);
+						if (!window.found.includes(id)) window.found.push(id);
+						if (style.visibility === 'visible' && Number(style.opacity) === 1 && !window.settled) window.flashed.push(id);
+					}
+				}
+				requestAnimationFrame(() => setTimeout(look));
+			};
+			requestAnimationFrame(look);
+			""";
+
+		private readonly HostFixture host;
+
+		public OnDemandBrowserTests(HostFixture host) {
+			this.host = host;
+		}
+
+		/// <summary>
+		/// Every page of a site downloaded and ran the whole script, those that never move included.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium", "/plain")]
+		[InlineData("firefox", "/plain")]
+		[InlineData("webkit", "/plain")]
+		[InlineData("chromium", "/plain-interactive")]
+		[InlineData("firefox", "/plain-interactive")]
+		[InlineData("webkit", "/plain-interactive")]
+		[InlineData("chromium", "/plain-wasm")]
+		[InlineData("firefox", "/plain-wasm")]
+		[InlineData("webkit", "/plain-wasm")]
+		public async Task WithoutMotion_OnlyTheStarterRuns(String engine, String path) {
+			var (page, downloads) = await this.Open(engine, path, Watch);
+
+			if (path == "/plain") {
+				await page.WaitForFunctionAsync("window.blazorifyMotion");
+			} else {
+				await Interactive(page);
+			}
+
+			await page.WaitForTimeoutAsync(500);
+
+			Assert.Empty(downloads);
+			Assert.Empty(await page.EvaluateAsync<String[]>("window.kept"));
+		}
+
+		/// <summary>
+		/// A page with motion downloads the script once, and once only as the visitor goes from page to page.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WithMotion_TheScriptIsDownloadedOnce(String engine) {
+			var (page, downloads) = await this.Open(engine, "/static");
+
+			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
+			await page.Locator("#to-interactive").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving')?.dataset.bmState === 'seen'");
+
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// Going from a page without motion to one with a scene holds the scene, and its buttons answer.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task EnhancedNavigation_ToAScene_HoldsIt(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain");
+
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.EvaluateAsync("window.navigated = true");
+			await page.Locator("#to-steps").ClickAsync();
+			await Held(page);
+			await page.EvaluateAsync("document.querySelector('#to-ship').click()");
+			await page.WaitForFunctionAsync("document.querySelector('#ship').matches('.bm-current') && window.scrollY > 1700");
+
+			Assert.True(await page.EvaluateAsync<Boolean>("window.navigated === true"), "The page was loaded, not navigated to.");
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// Entrances on a page reached from one without motion all play, those in view included, and none shows and
+		/// vanishes while the script is on its way.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task EnhancedNavigation_ToEntrances_PlaysThemWithoutAFlash(String engine) {
+			var (page, _) = await this.Open(engine, "/plain", Flash, delay: 500);
+
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.Locator("#to-static").ClickAsync();
+			await page.WaitForFunctionAsync("['above', 'load'].every(i => document.getElementById(i)?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000))");
+			await page.EvaluateAsync("window.settled = true");
+
+			Assert.Equal(["above", "load"], (await page.EvaluateAsync<String[]>("window.found")).Order());
+			Assert.Empty(await page.EvaluateAsync<String[]>("window.flashed"));
+		}
+
+		/// <summary>
+		/// The first motion of the page is added by a click, long after the page loaded: it plays, without showing first,
+		/// and an input inside it can take the focus while the script is still on its way.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Interactive_FirstEntrance_PlaysWithoutAFlash(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain-interactive", Flash, delay: 500);
+
+			await Interactive(page);
+			await page.Locator("#enter").ClickAsync();
+			await page.WaitForFunctionAsync("document.activeElement?.id === 'name'", null, new() { Timeout = 5000 });
+			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#form').dataset"), "The script had already arrived.");
+			await page.WaitForFunctionAsync("['entering', 'form'].every(i => document.getElementById(i)?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000))");
+			await page.EvaluateAsync("window.settled = true");
+
+			Assert.Empty(await page.EvaluateAsync<String[]>("window.flashed"));
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// The first scene of the page is added by a click: it is held, C# hears its steps and can scroll to one.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Interactive_FirstScene_IsHeldAndHeard(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain-interactive");
+
+			await Interactive(page);
+			await page.Locator("#tell").ClickAsync();
+			await Held(page);
+			await page.Locator("#go").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#reached').textContent.endsWith('2')");
+
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// A first scene in WebAssembly is held, and GoTo asked for as it is added, before the script can have arrived,
+		/// is answered once it has.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WebAssembly_FirstScene_IsHeldAndGoesToAStep(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain-wasm", delay: 500);
+
+			await Interactive(page);
+			await page.Locator("#tell").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#scene')");
+			await page.Locator("#go").ClickAsync();
+			await Held(page);
+			await page.WaitForFunctionAsync("document.querySelector('#ship').matches('.bm-current') && window.scrollY > 1700");
+
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// The service animates a plain element on a page with no motion of its own. Asked twice while the script is on
+		/// its way, both play and it is downloaded once.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium", "/plain-interactive")]
+		[InlineData("firefox", "/plain-interactive")]
+		[InlineData("webkit", "/plain-interactive")]
+		[InlineData("chromium", "/plain-wasm")]
+		[InlineData("firefox", "/plain-wasm")]
+		[InlineData("webkit", "/plain-wasm")]
+		public async Task Play_OnAPlainElement_BringsTheScript(String engine, String path) {
+			var (page, downloads) = await this.Open(engine, path, delay: 500);
+
+			await Interactive(page);
+			await page.EvaluateAsync("() => { document.querySelector('#pulse').click(); document.querySelector('#pulse').click(); }");
+			await page.WaitForFunctionAsync("document.querySelector('#card').getAnimations().filter(a => a.playState === 'running').length === 2");
+
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// Hidden and shown again before the script arrived, the element stays and ends fully visible; hidden for good,
+		/// it plays its exit and leaves.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Exit_BeforeTheScriptArrived_StillAnswers(String engine) {
+			var (page, _) = await this.Open(engine, "/plain-interactive", delay: 1000);
+
+			await Interactive(page);
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForTimeoutAsync(200);
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForTimeoutAsync(2500);
+
+			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#leaving')).opacity"));
+
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving')?.getAnimations().length > 0");
+			await page.WaitForFunctionAsync("document.querySelector('#leaving') === null");
+		}
+
+		/// <summary>
+		/// Should the script fail to load, content shows at once, an element told to leave leaves, and the page goes on
+		/// answering.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WhenTheScriptFails_ContentShowsAndThePageGoesOn(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain-interactive", fails: true);
+
+			await Interactive(page);
+			await page.Locator("#enter").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#entering') && getComputedStyle(document.querySelector('#entering')).opacity === '1'", null, new() { Timeout = 2000 });
+			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#form')).visibility === 'visible' && getComputedStyle(document.querySelector('#form')).opacity === '1'", null, new() { Timeout = 5000 });
+			await page.Locator("#pulse").ClickAsync();
+			await page.Locator("#toggle").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#leaving') === null");
+			await page.Locator("#tell").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelectorAll('.step.bm-current').length === 3");
+
+			Assert.NotEmpty(downloads);
+			Assert.Equal("none", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#blazor-error-ui') ?? document.createElement('i')).display || 'none'"));
+		}
+
+		/// <summary>
+		/// A script that never answers leaves nothing hidden either: what waited for it shows after a few seconds.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WhenTheScriptHangs_ContentShowsAfterAWhile(String engine) {
+			var (page, _) = await this.Open(engine, "/plain", delay: 60000);
+
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.Locator("#to-static").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#above') && getComputedStyle(document.querySelector('#above')).opacity === '0'");
+			await page.WaitForFunctionAsync("['above', 'load', 'below'].every(i => { const s = getComputedStyle(document.getElementById(i)); return s.opacity === '1' && s.visibility === 'visible'; })", null, new() { Timeout = 5000 });
+		}
+
+		/// <summary>
+		/// The page turned interactive before the script arrived. An element it re-creates afterwards plays again: taken
+		/// for the prerendered copy being swapped, it would stay still.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Interactive_BeforeTheScriptArrived_RecreatedPlaysAgain(String engine) {
+			var (page, _) = await this.Open(engine, "/interactive", delay: 3000);
+
+			await Interactive(page);
+			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#replayed').dataset"), "The script had already arrived.");
+			await page.WaitForFunctionAsync("document.querySelector('#replayed').dataset.bmState === 'seen'");
+			await page.WaitForFunctionAsync("document.querySelector('#replayed').getAnimations().length === 0");
+			await page.EvaluateAsync("window.before = document.querySelector('#replayed')");
+			await page.Locator("#again").ClickAsync();
+			await page.WaitForFunctionAsync("document.querySelector('#replayed') !== window.before");
+			await page.WaitForFunctionAsync("document.querySelector('#replayed').getAnimations().some(a => a.playState === 'running')", null, new() { Timeout = 800 });
+		}
+
+		/// <summary>
+		/// On a first load the element in view was painted before the script arrived, so it is left as it is.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task FirstLoad_WithASlowScript_LeavesWhatIsInViewAlone(String engine) {
+			var (page, _) = await this.Open(engine, "/static", delay: 800);
+
+			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#above')).opacity"));
+
+			await page.WaitForFunctionAsync("document.querySelector('#load').getAnimations().length > 0");
+
+			Assert.Equal(0, await page.EvaluateAsync<Int32>("document.querySelector('#above').getAnimations().length"));
+			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#above')).opacity"));
+		}
+
+		/// <summary>
+		/// The page's first motion streams in after the page itself, and plays without showing first.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Streaming_FirstEntrance_Plays(String engine) {
+			var (page, downloads) = await this.Open(engine, "/streaming", Flash, waitForLoad: false);
+
+			await page.WaitForFunctionAsync("document.querySelector('#streamed')?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000)");
+			await page.EvaluateAsync("window.settled = true");
+
+			Assert.Empty(await page.EvaluateAsync<String[]>("window.flashed"));
+			Assert.Single(downloads);
+		}
+
+		/// <summary>
+		/// An app that lives in a folder of its domain gets the script from that folder.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task UnderAFolder_TheScriptIsFound(String engine) {
+			var (page, downloads) = await this.Open(engine, "/sub/static");
+
+			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
+
+			Assert.StartsWith($"{this.host.BaseUrl}/sub/_content/Blazorify.Motion/", Assert.Single(downloads));
+		}
+
+		private static Task Held(IPage page) {
+			return page.WaitForFunctionAsync("document.querySelector('#scene')?.parentElement.matches('[data-bm-held]')", null, new() { Timeout = 8000 });
+		}
+
+		// A click before the page is interactive is lost, so the button is clicked until it answers.
+		private static async Task Interactive(IPage page) {
+			for (var attempt = 0; await page.Locator("#added").CountAsync() == 0 && attempt < 150; attempt++) {
+				await page.EvaluateAsync("document.querySelector('#show').click()");
+				await page.WaitForTimeoutAsync(200);
+			}
+		}
+
+		private async Task<(IPage Page, List<String> Downloads)> Open(String engine, String path, String? before = null, Int32 delay = 0, Boolean fails = false, Boolean waitForLoad = true) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+			var downloads = new List<String>();
+
+			page.Request += (_, request) => {
+				if (request.Url.Contains("_content/Blazorify.Motion/motion")) {
+					downloads.Add(request.Url);
+				}
+			};
+
+			if (fails) {
+				await page.RouteAsync(Script, route => {
+					return route.AbortAsync();
+				});
+			} else if (delay > 0) {
+				await page.RouteAsync(Script, async route => {
+					await Task.Delay(delay);
+
+					try {
+						await route.ContinueAsync();
+					} catch (PlaywrightException) {
+						// The test ended first.
+					}
+				});
+			}
+
+			if (before is not null) {
+				await page.AddInitScriptAsync(before);
+			}
+
+			await page.GotoAsync($"{this.host.BaseUrl}{path}", new() { WaitUntil = waitForLoad ? WaitUntilState.Load : WaitUntilState.Commit });
+
+			return (page, downloads);
+		}
+	}
+}
