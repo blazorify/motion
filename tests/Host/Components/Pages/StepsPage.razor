@@ -1,0 +1,34 @@
+@page "/steps"
+
+<PageTitle>Scroll scene</PageTitle>
+
+<style>
+	html { scroll-behavior: smooth; }
+	body { margin: 0; }
+	header { position: sticky; top: 0; height: 60px; background: white; }
+	.step { height: 80px; opacity: 0.3; }
+	.step.bm-current { opacity: 1; }
+	.bar { height: 5px; scale: var(--bm-progress) 1; }
+</style>
+
+<header id="header"><a id="to-interactive" href="/steps-interactive">Interactive</a></header>
+
+<div id="before" style="height: 1000px"></div>
+
+<Scene id="scene" class="story" StepLength="400px">
+	<div class="bar" id="bar"></div>
+	<SceneStep id="order" class="step">
+		<SceneButton id="to-order">Order</SceneButton>
+		<div class="bar" id="order-bar"></div>
+	</SceneStep>
+	<SceneStep id="pack" class="step">
+		<SceneButton id="to-pack">Pack</SceneButton>
+		<div class="bar" id="pack-bar"></div>
+	</SceneStep>
+	<SceneStep id="ship" class="step">
+		<SceneButton id="to-ship">Ship</SceneButton>
+		<div class="bar" id="ship-bar"></div>
+	</SceneStep>
+</Scene>
+
+<div id="after" style="height: 2000px"></div>

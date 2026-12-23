@@ -1,0 +1,40 @@
+@page "/steps-interactive"
+@rendermode InteractiveServer
+
+<PageTitle>Interactive scroll scene</PageTitle>
+
+<style>
+	body { margin: 0; }
+	header { position: sticky; top: 0; height: 60px; background: white; }
+	.step { height: 80px; opacity: 0.3; }
+	.step.bm-current { opacity: 1; }
+</style>
+
+<header>
+	<button id="show" type="button" @onclick="this.Show">Show</button>
+	<button id="go" type="button" @onclick="this.Go">Go</button>
+	<button id="add" type="button" @onclick="this.Add">Add</button>
+	<button id="few" type="button" @onclick="this.Few">Few</button>
+	<button id="mark" type="button" @onclick="this.Mark">Mark</button>
+	<button id="lengthen" type="button" @onclick="this.Lengthen">Lengthen</button>
+	<span id="reached">@String.Join(",", this.reached)</span>
+	@if (this.shown) {
+		<span id="added">Added by a click.</span>
+	}
+</header>
+
+<div style="height: 1000px"></div>
+
+<Scene id="scene" @ref="this.scene" StepLength="@this.length" StepChanged="this.OnStep">
+	<SceneStep id="order" class="@this.look">Order</SceneStep>
+	@if (!this.few)
+	{
+		<SceneStep id="pack" class="@this.look">Pack</SceneStep>
+		<SceneStep id="ship" class="@this.look">Ship</SceneStep>
+	}
+	@if (this.more) {
+		<SceneStep id="follow" class="@this.look">Follow</SceneStep>
+	}
+</Scene>
+
+<div style="height: 600px"></div>

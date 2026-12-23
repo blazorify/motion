@@ -38,6 +38,13 @@ namespace Blazorify.Motion {
 		}
 
 		/// <summary>
+		/// Scrolls to a scene's step and returns once the scrolling has begun.
+		/// </summary>
+		public async Task GoTo(ElementReference scene, Int32 step) {
+			await this.js.InvokeVoidAsync("blazorifyMotion.goTo", scene, step).ConfigureAwait(false);
+		}
+
+		/// <summary>
 		/// Stops an exit that is playing.
 		/// </summary>
 		public async Task Settle(ElementReference element) {
