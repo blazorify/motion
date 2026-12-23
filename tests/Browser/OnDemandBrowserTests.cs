@@ -6,7 +6,7 @@ namespace Blazorify.Motion.Tests.Browser {
 	/// A page without motion gets only the small starter, and the script that animates arrives with the first element
 	/// that needs it, however that element gets on the page, in Chromium, Firefox and WebKit.
 	/// </summary>
-	public sealed class OnDemandBrowserTests : IClassFixture<HostFixture> {
+	public sealed class OnDemandBrowserTests : BrowserTests {
 		private const String Script = "**/_content/Blazorify.Motion/motion*.js*";
 
 		// Keeps what the library itself listens to and observes, told apart by the file the call comes from.
@@ -60,10 +60,10 @@ namespace Blazorify.Motion.Tests.Browser {
 			requestAnimationFrame(watch);
 			""";
 
-		private readonly HostFixture host;
+		// Lets the script the page is kept waiting for through.
+		private Action release = () => { };
 
-		public OnDemandBrowserTests(HostFixture host) {
-			this.host = host;
+		public OnDemandBrowserTests(HostFixture host) : base(host) {
 		}
 
 		/// <summary>
@@ -141,10 +141,13 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task EnhancedNavigation_ToEntrances_PlaysThemWithoutAFlash(String engine) {
-			var (page, _) = await this.Open(engine, "/plain", Flash, delay: 500);
+			var (page, _) = await this.Open(engine, "/plain", Flash, held: true);
 
 			await page.WaitForFunctionAsync("window.blazorifyMotion");
 			await page.Locator("#to-static").ClickAsync();
+			await page.WaitForFunctionAsync("window.found.length === 2");
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 			await page.WaitForFunctionAsync("['above', 'load'].every(i => document.getElementById(i)?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000))");
 			await page.EvaluateAsync("window.settled = true");
 
@@ -161,12 +164,14 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Interactive_FirstEntrance_PlaysWithoutAFlash(String engine) {
-			var (page, downloads) = await this.Open(engine, "/plain-interactive", Flash, delay: 500);
+			var (page, downloads) = await this.Open(engine, "/plain-interactive", Flash, held: true);
 
 			await Interactive(page);
 			await page.Locator("#enter").ClickAsync();
 			await page.WaitForFunctionAsync("document.activeElement?.id === 'name'", null, new() { Timeout = 5000 });
 			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#form').dataset"), "The script had already arrived.");
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 			await page.WaitForFunctionAsync("['entering', 'form'].every(i => document.getElementById(i)?.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().duration === 2000))");
 			await page.EvaluateAsync("window.settled = true");
 
@@ -220,12 +225,14 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task WebAssembly_FirstScene_IsHeldAndGoesToAStep(String engine) {
-			var (page, downloads) = await this.Open(engine, "/plain-wasm", delay: 500);
+			var (page, downloads) = await this.Open(engine, "/plain-wasm", held: true);
 
 			await Interactive(page);
 			await page.Locator("#tell").ClickAsync();
 			await page.WaitForFunctionAsync("document.querySelector('#scene')");
 			await page.Locator("#go").ClickAsync();
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 			await Held(page);
 			await page.WaitForFunctionAsync("document.querySelector('#ship').matches('.bm-current') && window.scrollY > 1700");
 
@@ -244,7 +251,7 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox", "/plain-wasm")]
 		[InlineData("webkit", "/plain-wasm")]
 		public async Task Play_OnAPlainElement_BringsTheScript(String engine, String path) {
-			var (page, downloads) = await this.Open(engine, path, delay: 500);
+			var (page, downloads) = await this.Open(engine, path, held: true);
 			var errors = new List<String>();
 
 			// Started a second time, the script fails on what it has already registered.
@@ -256,6 +263,8 @@ namespace Blazorify.Motion.Tests.Browser {
 
 			await Interactive(page);
 			await page.EvaluateAsync("() => { document.querySelector('#pulse').click(); document.querySelector('#pulse').click(); }");
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 			await page.WaitForFunctionAsync("document.querySelector('#card').getAnimations().filter(a => a.playState === 'running').length === 2");
 
 			Assert.Single(downloads);
@@ -271,13 +280,15 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Exit_BeforeTheScriptArrived_StillAnswers(String engine) {
-			var (page, _) = await this.Open(engine, "/plain-interactive", delay: 1000);
+			var (page, _) = await this.Open(engine, "/plain-interactive", held: true);
 
 			await Interactive(page);
 			await page.Locator("#toggle").ClickAsync();
 			await page.WaitForTimeoutAsync(200);
 			await page.Locator("#toggle").ClickAsync();
-			await page.WaitForTimeoutAsync(2500);
+			await page.WaitForTimeoutAsync(200);
+			this.release();
+			await page.WaitForTimeoutAsync(2000);
 
 			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#leaving')).opacity"));
 
@@ -319,7 +330,7 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task WhenTheScriptHangs_ContentShowsAfterAWhile(String engine) {
-			var (page, _) = await this.Open(engine, "/plain", delay: 60000);
+			var (page, _) = await this.Open(engine, "/plain", held: true);
 
 			await page.WaitForFunctionAsync("window.blazorifyMotion");
 			await page.Locator("#to-static").ClickAsync();
@@ -336,10 +347,14 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task EnhancedNavigation_WhenTheScriptIsLate_WhatShowsStays(String engine) {
-			var (page, _) = await this.Open(engine, "/plain", Lost, delay: 4500);
+			var (page, _) = await this.Open(engine, "/plain", Lost, held: true);
 
 			await page.WaitForFunctionAsync("window.blazorifyMotion");
 			await page.Locator("#to-static").ClickAsync();
+			await Shown(page, "above", "load");
+			// Past the moment the starter stops waiting, which is a little after a load entrance shows by its own style.
+			await page.WaitForTimeoutAsync(1500);
+			this.release();
 			await StaysShown(page, "above", "load");
 		}
 
@@ -351,10 +366,14 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Interactive_WhenTheScriptIsLate_WhatShowsStays(String engine) {
-			var (page, _) = await this.Open(engine, "/plain-interactive", Lost, delay: 4500);
+			var (page, _) = await this.Open(engine, "/plain-interactive", Lost, held: true);
 
 			await Interactive(page);
 			await page.Locator("#enter").ClickAsync();
+			await Shown(page, "entering", "form");
+			// Past the moment the starter stops waiting, which is a little after a load entrance shows by its own style.
+			await page.WaitForTimeoutAsync(1500);
+			this.release();
 			await StaysShown(page, "entering", "form");
 		}
 
@@ -366,8 +385,12 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task FirstLoad_WhenTheScriptIsLate_WhatShowsStays(String engine) {
-			var (page, _) = await this.Open(engine, "/static", Lost, delay: 4500);
+			var (page, _) = await this.Open(engine, "/static", Lost, held: true);
 
+			await Shown(page, "above", "load");
+			// Past the moment the starter stops waiting, which is a little after a load entrance shows by its own style.
+			await page.WaitForTimeoutAsync(1500);
+			this.release();
 			await StaysShown(page, "above", "load");
 		}
 
@@ -380,20 +403,17 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task FirstLoad_WhenTheStarterIsLateToo_WhatShowsStays(String engine) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync();
-			var page = await context.NewPageAsync();
+			var page = await this.NewPage(engine);
 
-			await page.RouteAsync("**/Blazorify.Motion.*lib.module.js", async route => {
-				await Task.Delay(2500);
-				await route.ContinueAsync();
-			});
-			await page.RouteAsync(Script, async route => {
-				await Task.Delay(1500);
-				await route.ContinueAsync();
-			});
+			var start = await this.Hold(page, "**/Blazorify.Motion.*lib.module.js");
+			var arrive = await this.Hold(page, Script);
+
 			await page.AddInitScriptAsync(Lost);
-			await page.GotoAsync($"{this.host.BaseUrl}/static");
+			await page.GotoAsync($"{this.Host.BaseUrl}/static", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+			await page.WaitForTimeoutAsync(2000);
+			start();
+			await Shown(page, "above", "load");
+			arrive();
 			await StaysShown(page, "above", "load");
 		}
 
@@ -425,18 +445,19 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task TurningInteractive_WhenTheScriptIsLate_WhatShowsStays(String engine) {
-			var (page, _) = await this.Open(engine, "/plain", Lost, delay: 6000);
+			var (page, _) = await this.Open(engine, "/plain", Lost, held: true);
 
-			await page.RouteAsync("**/_blazor/negotiate*", async route => {
-				await Task.Delay(4000);
-				await route.ContinueAsync();
-			});
+			var connect = await this.Hold(page, "**/_blazor/negotiate*");
+
 			await page.WaitForFunctionAsync("window.blazorifyMotion");
 			await page.Locator("#to-interactive").ClickAsync();
-			await page.WaitForFunctionAsync("window.shown.includes('leaving')");
+			await Shown(page, "greeting", "leaving", "replayed");
 			await page.EvaluateAsync("window.before = document.querySelector('#leaving')");
+			connect();
 			await page.WaitForFunctionAsync("document.querySelector('#leaving') !== window.before");
 			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#leaving').dataset"), "The script had already arrived.");
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 			await StaysShown(page, "greeting", "leaving", "replayed");
 		}
 
@@ -449,10 +470,11 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task Interactive_BeforeTheScriptArrived_RecreatedPlaysAgain(String engine) {
-			var (page, _) = await this.Open(engine, "/interactive", delay: 3000);
+			var (page, _) = await this.Open(engine, "/interactive", held: true);
 
 			await Interactive(page);
 			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#replayed').dataset"), "The script had already arrived.");
+			this.release();
 			await page.WaitForFunctionAsync("document.querySelector('#replayed').dataset.bmState === 'seen'");
 			await page.WaitForFunctionAsync("document.querySelector('#replayed').getAnimations().length === 0");
 			await page.EvaluateAsync("window.before = document.querySelector('#replayed')");
@@ -469,9 +491,11 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("firefox")]
 		[InlineData("webkit")]
 		public async Task FirstLoad_WithASlowScript_LeavesWhatIsInViewAlone(String engine) {
-			var (page, _) = await this.Open(engine, "/static", delay: 800);
+			var (page, _) = await this.Open(engine, "/static", held: true);
 
 			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#above')).opacity"));
+			await page.WaitForTimeoutAsync(300);
+			this.release();
 
 			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
 
@@ -512,7 +536,11 @@ namespace Blazorify.Motion.Tests.Browser {
 
 			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
 
-			Assert.StartsWith($"{this.host.BaseUrl}/sub/_content/Blazorify.Motion/", Assert.Single(downloads));
+			Assert.StartsWith($"{this.Host.BaseUrl}/sub/_content/Blazorify.Motion/", Assert.Single(downloads));
+		}
+
+		private static Task Shown(IPage page, params String[] ids) {
+			return page.WaitForFunctionAsync("ids => ids.every(i => window.shown.includes(i))", ids);
 		}
 
 		// Waits for the script to have taken the elements over, and a little longer.
@@ -537,10 +565,8 @@ namespace Blazorify.Motion.Tests.Browser {
 			}
 		}
 
-		private async Task<(IPage Page, List<String> Downloads)> Open(String engine, String path, String? before = null, Int32 delay = 0, Boolean fails = false) {
-			var browser = await this.host.Browser(engine);
-			var context = await browser.NewContextAsync();
-			var page = await context.NewPageAsync();
+		private async Task<(IPage Page, List<String> Downloads)> Open(String engine, String path, String? before = null, Boolean held = false, Boolean fails = false) {
+			var page = await this.NewPage(engine);
 			var downloads = new List<String>();
 
 			page.Request += (_, request) => {
@@ -553,23 +579,15 @@ namespace Blazorify.Motion.Tests.Browser {
 				await page.RouteAsync(Script, route => {
 					return route.AbortAsync();
 				});
-			} else if (delay > 0) {
-				await page.RouteAsync(Script, async route => {
-					await Task.Delay(delay);
-
-					try {
-						await route.ContinueAsync();
-					} catch (PlaywrightException) {
-						// The test ended first.
-					}
-				});
+			} else if (held) {
+				this.release = await this.Hold(page, Script);
 			}
 
 			if (before is not null) {
 				await page.AddInitScriptAsync(before);
 			}
 
-			await page.GotoAsync($"{this.host.BaseUrl}{path}");
+			await page.GotoAsync($"{this.Host.BaseUrl}{path}", new() { WaitUntil = held ? WaitUntilState.DOMContentLoaded : WaitUntilState.Load });
 
 			return (page, downloads);
 		}
