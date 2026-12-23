@@ -176,24 +176,253 @@ function bind(element) {
 	}
 }
 
-// Ties the entrance to the element's passage across the viewport, through a scroll timeline the browser runs
-// itself. Where scroll timelines are missing nothing is created and the element simply shows.
-function follow(element) {
+// Every scroll entrance, and what it was last tied to.
+const followed = new Map();
+
+// Holds an element where it ends up, over the animation moving it, while the page is measured. Made on first use, as
+// a browser too old for scroll timelines may not have it either.
+let inPlace = null;
+
+function findTarget(element) {
+	const selector = element.dataset.bmTarget;
+
+	if (selector === undefined) {
+		return element;
+	}
+
+	try {
+		return document.querySelector(selector);
+	} catch (ex) {
+		// Looked for again on every change to the page, so it is reported once.
+		if (!followed.has(element)) {
+			console.error('[Blazorify.Motion]', ex);
+		}
+
+		return null;
+	}
+}
+
+// Lengths in pixels: Firefox and Safari take nothing else for a range from script. The browser does the sum on an
+// element of its own, with the page's transitions off, or it would be read half way through one. Returns null when
+// one is not a length.
+function pixels(element, lengths) {
+	const unknown = lengths.find(l => {
+		return l !== undefined && !CSS.supports('scroll-margin-top', l);
+	});
+
+	if (unknown !== undefined) {
+		console.error('[Blazorify.Motion]', `"${unknown}" is not a CSS length.`);
+		return null;
+	}
+
+	const ruler = document.createElement('div');
+
+	ruler.style.setProperty('transition', 'none', 'important');
+	element.append(ruler);
+
+	const measured = lengths.map(l => {
+		if (l === undefined) {
+			return null;
+		}
+
+		ruler.style.scrollMarginTop = l;
+
+		return parseFloat(getComputedStyle(ruler).scrollMarginTop);
+	});
+
+	ruler.remove();
+
+	return measured;
+}
+
+// How far the subject's top edge can still be scrolled past the top of the screen, in pixels; negative when it never
+// gets there. Measured with every animated element in place: one that moves in from below makes the page longer
+// until it has arrived, and an end counted from there would never be reached.
+function reach(subject, scroller) {
+	const moved = document.getAnimations().filter(a => {
+		return a.effect?.target?.closest('[data-bm-state]') && !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)
+			&& a.effect.getKeyframes().some(k => {
+				return k.transform !== undefined;
+			});
+	}).map(a => {
+		return a.effect.target;
+	});
+
+	if (inPlace === null) {
+		inPlace = new CSSStyleSheet();
+		inPlace.replaceSync('[data-bm-in-place] { transform: none !important; }');
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, inPlace];
+	}
+
+	for (const element of moved) {
+		element.dataset.bmInPlace = '';
+	}
+
+	const page = scroller === document.scrollingElement;
+	const edge = page ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
+	const top = subject.getBoundingClientRect().top - edge;
+	// A phone's screen is taller than the page's own height for it once the address bar is hidden.
+	const height = page ? Math.max(scroller.clientHeight, window.innerHeight) : scroller.clientHeight;
+	const left = Math.max(scroller.scrollHeight - height - scroller.scrollTop, -scroller.scrollTop);
+
+	for (const element of moved) {
+		delete element.dataset.bmInPlace;
+	}
+
+	// The page's height is rounded, so the last pixel may not exist.
+	return Math.floor(left - top) - 1;
+}
+
+// The stretch of scroll the entrance plays over: from and to when given, counted from where the subject's top edge
+// meets the top of the screen, otherwise the subject's passage across it. Where the page ends before the range does,
+// the range ends with it. Null when there is nothing to play, as when the page ends before the range starts.
+function stretch(element, subject, timeline) {
+	const { bmFrom, bmTo } = element.dataset;
+
+	if (bmFrom === undefined && bmTo === undefined) {
+		return { rangeStart: 'cover 0%', rangeEnd: 'cover 100%' };
+	}
+
+	const measured = pixels(element, [bmFrom, bmTo]);
+
+	if (measured === null) {
+		return null;
+	}
+
+	const [from, to] = measured;
+	const scroller = timeline.source ?? document.scrollingElement;
+	const last = reach(subject, scroller);
+
+	if ((from ?? -scroller.clientHeight) >= last) {
+		return null;
+	}
+
+	// An end before its start would leave the content hidden for good in Safari.
+	const end = Math.max(from ?? -Infinity, to ?? subject.getBoundingClientRect().height);
+
+	return {
+		rangeStart: from === null ? 'cover 0%' : `exit-crossing ${from}px`,
+		rangeEnd: to === null && end < last ? 'cover 100%' : `exit-crossing ${Math.min(end, last)}px`,
+	};
+}
+
+// Ties the entrance to the scroll through a timeline the browser runs itself. With no target on the page, a range
+// that cannot be read or no scroll timelines in the browser, nothing is created and the element simply shows.
+function follow(element, resized) {
+	const { bmEnter, bmTarget, bmFrom, bmTo } = element.dataset;
+	const key = JSON.stringify([bmEnter, bmTarget, bmFrom, bmTo]);
+	const subject = findTarget(element);
+	const previous = followed.get(element);
+	const same = previous?.key === key && previous.subject === subject;
+	const chosen = bmTarget !== undefined || bmFrom !== undefined || bmTo !== undefined;
+
+	if (same && !(resized && chosen)) {
+		return;
+	}
+
+	let timeline = null;
+	let range = null;
+
+	if (subject !== null && !(chosen && reducedMotion.matches)) {
+		// Without an inset of its own the timeline counts a page's scroll-padding as the top of the screen.
+		timeline = new ViewTimeline(chosen ? { subject, inset: '0px' } : { subject });
+		range = stretch(element, subject, timeline);
+	}
+
+	if (same && previous.range?.rangeStart === range?.rangeStart && previous.range?.rangeEnd === range?.rangeEnd) {
+		return;
+	}
+
+	const motion = range === null ? null : describe(bmEnter);
+	const link = { key, subject, range, animation: null };
+
+	followed.set(element, link);
+
+	if (motion !== null) {
+		link.animation = element.animate(motion.keyframes, { timeline, ...range, easing: 'linear', fill: 'both' });
+	}
+
+	const old = previous?.animation;
+
+	if (same && old && link.animation !== null) {
+		// The new one takes hold a frame later; until then the old one keeps the content from flashing up.
+		link.animation.ready.catch(() => {}).then(() => {
+			old.cancel();
+		});
+	} else {
+		old?.cancel();
+	}
+}
+
+// The elements whose size decides where a range ends: its target, and everything beside it and beside what it is in.
+// The page's own box is not enough, as one with a set height does not grow with its content.
+const sized = new Set();
+const sizeObserver = new ResizeObserver(() => {
+	followAll(true);
+});
+
+// Returns whether an element watched until now has left, which no size change tells of.
+function watchSizes() {
+	const wanted = new Set();
+
+	for (const [element, link] of followed) {
+		if (link.subject !== null && (element.dataset.bmFrom !== undefined || element.dataset.bmTo !== undefined)) {
+			wanted.add(link.subject);
+
+			for (let parent = link.subject.parentElement; parent !== null; parent = parent.parentElement) {
+				wanted.add(parent);
+
+				for (const child of parent.children) {
+					wanted.add(child);
+				}
+			}
+		}
+	}
+
+	const gone = [...sized].filter(e => {
+		return !wanted.has(e);
+	});
+
+	for (const element of gone) {
+		sizeObserver.unobserve(element);
+		sized.delete(element);
+	}
+
+	for (const element of wanted) {
+		if (!sized.has(element)) {
+			sizeObserver.observe(element);
+			sized.add(element);
+		}
+	}
+
+	return gone.length > 0;
+}
+
+// Keeps every scroll entrance tied to what its markup names. The target can arrive after it, leave, or be replaced,
+// as when a page swaps its prerendered markup, and its range changes with the sizes of the window and the page.
+function followAll(resized) {
 	if (!('ViewTimeline' in window)) {
 		return;
 	}
 
-	const motion = describe(element.dataset.bmEnter);
+	const present = new Set([...document.querySelectorAll('[data-bm-enter][data-bm-on="scroll"]')].filter(e => {
+		return !inTimeline(e);
+	}));
 
-	if (motion === null) {
-		return;
+	for (const [element, link] of followed) {
+		if (!present.has(element)) {
+			link.animation?.cancel();
+			followed.delete(element);
+		}
 	}
 
-	element.animate(motion.keyframes, {
-		timeline: new ViewTimeline({ subject: element }),
-		easing: 'linear',
-		fill: 'both',
-	});
+	for (const element of present) {
+		follow(element, resized);
+	}
+
+	if (watchSizes() && !resized) {
+		followAll(true);
+	}
 }
 
 // The timeline's entrances as one sequence, each starting as the one before ends, moved by its At. The ends are
@@ -283,8 +512,6 @@ function arrive(element, initial) {
 	if (element.dataset.bmOn === 'scroll') {
 		if (timeline) {
 			scrub(element);
-		} else {
-			follow(element);
 		}
 
 		return;
@@ -339,8 +566,6 @@ function resume(element, previous) {
 	if (element.dataset.bmOn === 'scroll') {
 		if (timeline) {
 			scrub(element);
-		} else {
-			follow(element);
 		}
 
 		return;
@@ -409,6 +634,7 @@ function start() {
 	started = true;
 	mark();
 	scan(document.documentElement, true);
+	followAll(false);
 
 	new MutationObserver(mutations => {
 		const gone = [];
@@ -440,7 +666,17 @@ function start() {
 				scan(node, false);
 			}
 		}
-	}).observe(document, { childList: true, subtree: true });
+
+		followAll(false);
+	}).observe(document, {
+		childList: true,
+		subtree: true,
+		attributeFilter: ['id', 'data-bm-enter', 'data-bm-on', 'data-bm-target', 'data-bm-from', 'data-bm-to'],
+	});
+
+	window.addEventListener('resize', () => {
+		followAll(true);
+	});
 }
 
 // Called from C#: Animate.Play and IMotion.Play. Resolves when the animation ends.
@@ -529,7 +765,10 @@ function mark() {
 
 // Blazor Web App (blazor.web.js)
 export function afterWebStarted(blazor) {
-	blazor.addEventListener('enhancedload', mark);
+	blazor.addEventListener('enhancedload', () => {
+		mark();
+		followAll(false);
+	});
 	start();
 }
 

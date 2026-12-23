@@ -1,0 +1,28 @@
+@page "/range"
+
+<PageTitle>Scroll range</PageTitle>
+
+<style>
+	html { scroll-padding-top: 72px; }
+	* { transition: all 100ms; }
+</style>
+
+<div style="position: fixed; top: 0; left: 0">
+	<Animate id="title" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-96px" To="0px">Our story</Animate>
+	<Animate id="relative" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-3em" To="calc(1vh - 1vh)" style="font-size: 32px">Relative</Animate>
+	<Animate id="whole" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story">Whole passage</Animate>
+	<Animate id="backwards" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="0px" To="-96px">Backwards</Animate>
+	<Animate id="missing" Enter="Preset.Fade" On="Trigger.Scroll" Target="#nowhere" From="-96px" To="0px">Missing target</Animate>
+	<Animate id="selector" Enter="Preset.Fade" On="Trigger.Scroll" Target="##" From="-96px" To="0px">Not a selector</Animate>
+	<Animate id="length" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="soon" To="0px">Not a length</Animate>
+</div>
+
+<div style="height: 150vh"></div>
+
+<Animate id="own" Enter="Preset.Fade" On="Trigger.Scroll" From="-96px" To="0px">
+	<p>Measured from itself.</p>
+</Animate>
+
+<section id="story" style="height: 120vh">Story</section>
+
+<div style="height: 150vh"></div>

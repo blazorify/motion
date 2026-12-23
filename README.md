@@ -36,6 +36,28 @@ Add `@using Blazorify.Motion` to `_Imports.razor`.
 element's passage across the screen. Durations and delays are in milliseconds. Attributes such as `id`, `class`
 and `aria-*` reach the rendered element.
 
+## Following the scroll
+
+```razor
+<Animate Enter="Preset.FadeUp" On="Trigger.Scroll">
+	<p>Moves as it crosses the screen</p>
+</Animate>
+
+<section id="story">…</section>
+
+<Animate Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-96px" To="0px">
+	<h6>Fades in over the last 96px before #story reaches the top of the screen</h6>
+</Animate>
+```
+
+`Target` is a CSS selector for the element the scroll is measured from; without it, the animated element itself.
+`From` and `To` are CSS lengths from the point where the target's top edge reaches the top of the screen, negative
+before it. Left out, the animation starts as the target enters the screen and ends as it leaves.
+
+The range is found again when the target arrives later, moves or changes size. Without a target on the page, or
+with reduced motion, the content just shows. Where the page cannot scroll as far as `To`, as with a short section
+at the very end, the animation ends as the page does; where it cannot reach `From` either, the content just shows.
+
 ## Your own keyframes
 
 ```razor
@@ -125,7 +147,7 @@ simply not rendered.
 ## Reduced motion
 
 When the visitor asks the system for reduced motion, movement is dropped and what is left is a fade of at most
-200 milliseconds. An animation with no fade in it does not play.
+200 milliseconds. An animation with no fade in it does not play, nor does one given a `Target`, `From` or `To`.
 
 ## When a browser lacks something
 

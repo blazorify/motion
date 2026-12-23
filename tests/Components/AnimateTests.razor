@@ -71,6 +71,40 @@
 	}
 
 	/// <summary>
+	/// The stretch of scroll is written into the markup for the script, so a static page carries it: a title that
+	/// fades in over the last 96px before its section reaches the top.
+	/// </summary>
+	[Fact]
+	public void Animate_OnScrollWithARange_DescribesIt() {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-96px" To="0px" />);
+
+		var element = cut.Find("div");
+
+		Assert.Equal("#story", element.GetAttribute("data-bm-target"));
+		Assert.Equal("-96px", element.GetAttribute("data-bm-from"));
+		Assert.Equal("0px", element.GetAttribute("data-bm-to"));
+	}
+
+	/// <summary>
+	/// The range belongs to the scroll trigger alone: any other trigger, or a scroll without one, renders the markup
+	/// it always did.
+	/// </summary>
+	[Theory]
+	[InlineData(Trigger.View, "#story")]
+	[InlineData(Trigger.Load, "#story")]
+	[InlineData(Trigger.Scroll, null)]
+	public void Animate_WithoutAScrollRange_MarksNone(Trigger on, String? length) {
+		var cut = this.Render(@<Animate Enter="Preset.Fade" On="on" Target="@length" From="@length" To="@length" />);
+
+		var element = cut.Find("div");
+
+		Assert.DoesNotContain(element.Attributes, a => {
+			return a.Name.StartsWith("data-bm-") && a.Name is not ("data-bm-enter" or "data-bm-on");
+		});
+		Assert.False(element.HasAttribute("target"));
+	}
+
+	/// <summary>
 	/// Without an animation the element is plain markup, with nothing for the script to find.
 	/// </summary>
 	[Fact]

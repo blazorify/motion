@@ -1,0 +1,14 @@
+@page "/range-patched/{Name}"
+
+<PageTitle>Scroll range, patched</PageTitle>
+
+<div style="position: fixed; top: 0; left: 0">
+	<Animate id="title" Enter="Preset.Fade" On="Trigger.Scroll" Target=".second" From="-96px" To="0px">Our story</Animate>
+	<a id="to-second" href="/range-patched/second">Second</a>
+</div>
+
+<div style="height: 150vh"></div>
+
+<section class="@this.Name" style="height: 120vh">Story</section>
+
+<div style="height: 150vh"></div>
