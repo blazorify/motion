@@ -337,14 +337,16 @@
 	}
 
 	/// <summary>
-	/// The page goes on when the script cannot be asked for, as when the starter was blocked.
+	/// Nothing waits for the answer, so a script that cannot be asked for, as when the starter was blocked or the visitor
+	/// has left, must not surface as an unobserved error in the app.
 	/// </summary>
 	[Fact]
-	public void Animate_WhenAskingForTheScriptFails_StillRenders() {
-		this.JSInterop.SetupVoid("blazorifyMotion.load").SetException(new JSException("blazorifyMotion is not defined"));
+	public async Task AskingForTheScript_WhenItFails_DoesNotThrow() {
+		var js = this.JSInterop;
+		js.SetupVoid("blazorifyMotion.load").SetException(new JSException("blazorifyMotion is not defined"));
 
-		var cut = this.Render(@<Animate Enter="Preset.Fade">Hello</Animate>);
+		await new MotionScript(js.JSRuntime).Load();
 
-		Assert.Equal("Hello", cut.Find("div").TextContent);
+		js.VerifyInvoke("blazorifyMotion.load", 1);
 	}
 }

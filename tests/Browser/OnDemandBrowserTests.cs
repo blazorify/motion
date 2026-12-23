@@ -45,6 +45,21 @@ namespace Blazorify.Motion.Tests.Browser {
 			requestAnimationFrame(look);
 			""";
 
+		// Keeps what had shown and went away again, by id.
+		private const String Lost = """
+			window.shown = [];
+			window.lost = [];
+			const watch = () => {
+				for (const element of document.querySelectorAll('[data-bm-enter][id]')) {
+					const visible = getComputedStyle(element).visibility === 'visible' && getComputedStyle(element).opacity === '1';
+					if (visible && !window.shown.includes(element.id)) window.shown.push(element.id);
+					if (!visible && window.shown.includes(element.id) && !window.lost.includes(element.id)) window.lost.push(element.id);
+				}
+				requestAnimationFrame(() => setTimeout(watch));
+			};
+			requestAnimationFrame(watch);
+			""";
+
 		private readonly HostFixture host;
 
 		public OnDemandBrowserTests(HostFixture host) {
@@ -285,7 +300,7 @@ namespace Blazorify.Motion.Tests.Browser {
 			await Interactive(page);
 			await page.Locator("#enter").ClickAsync();
 			await page.WaitForFunctionAsync("document.querySelector('#entering') && getComputedStyle(document.querySelector('#entering')).opacity === '1'", null, new() { Timeout = 2000 });
-			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#form')).visibility === 'visible' && getComputedStyle(document.querySelector('#form')).opacity === '1'", null, new() { Timeout = 5000 });
+			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#form')).visibility === 'visible' && getComputedStyle(document.querySelector('#form')).opacity === '1'", null, new() { Timeout = 1000 });
 			await page.Locator("#pulse").ClickAsync();
 			await page.Locator("#toggle").ClickAsync();
 			await page.WaitForFunctionAsync("document.querySelector('#leaving') === null");
@@ -310,6 +325,119 @@ namespace Blazorify.Motion.Tests.Browser {
 			await page.Locator("#to-static").ClickAsync();
 			await page.WaitForFunctionAsync("document.querySelector('#above') && getComputedStyle(document.querySelector('#above')).opacity === '0'");
 			await page.WaitForFunctionAsync("['above', 'load', 'below'].every(i => { const s = getComputedStyle(document.getElementById(i)); return s.opacity === '1' && s.visibility === 'visible'; })", null, new() { Timeout = 5000 });
+		}
+
+		/// <summary>
+		/// What was shown because the script took too long stays as it is when the script arrives after all. It vanished
+		/// and played, in front of a visitor already reading it.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task EnhancedNavigation_WhenTheScriptIsLate_WhatShowsStays(String engine) {
+			var (page, _) = await this.Open(engine, "/plain", Lost, delay: 4500);
+
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.Locator("#to-static").ClickAsync();
+			await StaysShown(page, "above", "load");
+		}
+
+		/// <summary>
+		/// The same for what a click adds to an interactive page.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Interactive_WhenTheScriptIsLate_WhatShowsStays(String engine) {
+			var (page, _) = await this.Open(engine, "/plain-interactive", Lost, delay: 4500);
+
+			await Interactive(page);
+			await page.Locator("#enter").ClickAsync();
+			await StaysShown(page, "entering", "form");
+		}
+
+		/// <summary>
+		/// The same for a load entrance on the first page of the visit.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task FirstLoad_WhenTheScriptIsLate_WhatShowsStays(String engine) {
+			var (page, _) = await this.Open(engine, "/static", Lost, delay: 4500);
+
+			await StaysShown(page, "above", "load");
+		}
+
+		/// <summary>
+		/// On a slow connection the starter itself is late, and a load entrance has shown by its own style before the
+		/// starter gives up waiting. It stays too.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task FirstLoad_WhenTheStarterIsLateToo_WhatShowsStays(String engine) {
+			var browser = await this.host.Browser(engine);
+			var context = await browser.NewContextAsync();
+			var page = await context.NewPageAsync();
+
+			await page.RouteAsync("**/Blazorify.Motion.*lib.module.js", async route => {
+				await Task.Delay(2500);
+				await route.ContinueAsync();
+			});
+			await page.RouteAsync(Script, async route => {
+				await Task.Delay(1500);
+				await route.ContinueAsync();
+			});
+			await page.AddInitScriptAsync(Lost);
+			await page.GotoAsync($"{this.host.BaseUrl}/static");
+			await StaysShown(page, "above", "load");
+		}
+
+		/// <summary>
+		/// An entrance the script was never asked for, as when the connection to the server broke right after it was
+		/// rendered, shows by itself.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task WhenNothingAsksForTheScript_ContentShowsAfterAWhile(String engine) {
+			var (page, downloads) = await this.Open(engine, "/plain");
+
+			await page.WaitForFunctionAsync("window.blazorifyMotion && document.adoptedStyleSheets.length > 0");
+			await page.EvaluateAsync("document.body.insertAdjacentHTML('beforeend', '<p id=\"alone\" data-bm-enter=\"{}\">Alone</p>')");
+			Assert.Equal("0", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#alone')).opacity"));
+			await page.WaitForFunctionAsync("getComputedStyle(document.querySelector('#alone')).opacity === '1'", null, new() { Timeout = 6000 });
+
+			Assert.Empty(downloads);
+		}
+
+		/// <summary>
+		/// The page turns interactive after its content was shown and before the script arrives. The copy that takes the
+		/// content's place shows too, rather than waiting for the script all over again.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task TurningInteractive_WhenTheScriptIsLate_WhatShowsStays(String engine) {
+			var (page, _) = await this.Open(engine, "/plain", Lost, delay: 6000);
+
+			await page.RouteAsync("**/_blazor/negotiate*", async route => {
+				await Task.Delay(4000);
+				await route.ContinueAsync();
+			});
+			await page.WaitForFunctionAsync("window.blazorifyMotion");
+			await page.Locator("#to-interactive").ClickAsync();
+			await page.WaitForFunctionAsync("window.shown.includes('leaving')");
+			await page.EvaluateAsync("window.before = document.querySelector('#leaving')");
+			await page.WaitForFunctionAsync("document.querySelector('#leaving') !== window.before");
+			Assert.False(await page.EvaluateAsync<Boolean>("'bmState' in document.querySelector('#leaving').dataset"), "The script had already arrived.");
+			await StaysShown(page, "greeting", "leaving", "replayed");
 		}
 
 		/// <summary>
@@ -385,6 +513,16 @@ namespace Blazorify.Motion.Tests.Browser {
 			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
 
 			Assert.StartsWith($"{this.host.BaseUrl}/sub/_content/Blazorify.Motion/", Assert.Single(downloads));
+		}
+
+		// Waits for the script to have taken the elements over, and a little longer.
+		private static async Task StaysShown(IPage page, params String[] ids) {
+			await page.WaitForFunctionAsync("ids => ids.every(i => document.getElementById(i)?.dataset.bmState === 'seen')", ids);
+			await page.WaitForTimeoutAsync(500);
+
+			Assert.Subset((await page.EvaluateAsync<String[]>("window.shown")).ToHashSet(), ids.ToHashSet());
+			Assert.Empty(await page.EvaluateAsync<String[]>("window.lost.filter(i => !document.getElementById(i) || document.getElementById(i).getBoundingClientRect().top < innerHeight)"));
+			Assert.Empty(await page.EvaluateAsync<String[]>("ids => ids.filter(i => document.getElementById(i).getAnimations().length > 0)", ids));
 		}
 
 		private static Task Held(IPage page) {

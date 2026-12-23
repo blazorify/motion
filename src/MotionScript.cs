@@ -22,7 +22,7 @@ namespace Blazorify.Motion {
 
 		/// <summary>
 		/// Asks for the script that animates, for an element rendered after the page loaded, which nothing in the
-		/// browser watches for. Never throws: an animation that cannot play must not take the page down.
+		/// browser watches for. Never throws, as the components do not wait for it.
 		/// </summary>
 		public async Task Load() {
 			if (!asked.TryAdd(this.js, new Object())) {

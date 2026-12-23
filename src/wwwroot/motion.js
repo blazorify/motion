@@ -894,7 +894,7 @@ function inTimeline(element) {
 	return element.parentElement?.closest('[data-bm-timeline]') != null;
 }
 
-function arrive(element, initial) {
+function arrive(element, initial, shown) {
 	if (element.dataset.bmState) {
 		return;
 	}
@@ -921,6 +921,10 @@ function arrive(element, initial) {
 	}
 
 	if (element.dataset.bmOn === 'load') {
+		if (shown.has(element)) {
+			return;
+		}
+
 		for (const animation of entrance()) {
 			animation.play();
 		}
@@ -1000,17 +1004,18 @@ function within(node) {
 	return node.matches(selector) ? [node, ...node.querySelectorAll(selector)] : [...node.querySelectorAll(selector)];
 }
 
-function scan(node, initial) {
+// Shown is the load entrances the page stopped hiding because the script took too long, which are not hidden again to play.
+function scan(node, initial, shown = new Set()) {
 	if (node.nodeType !== Node.ELEMENT_NODE) {
 		return;
 	}
 
 	if (node.matches(selector)) {
-		arrive(node, initial);
+		arrive(node, initial, shown);
 	}
 
 	for (const element of node.querySelectorAll(selector)) {
-		arrive(element, initial);
+		arrive(element, initial, shown);
 	}
 }
 
@@ -1031,7 +1036,11 @@ function forget(node) {
 // interactive copy: without them an element the page re-creates, as a new @key does, looks the same as a swap and would
 // never play again. Initial is whether what is on the page may have been painted already.
 export function start(prerendered, initial) {
-	scan(document.documentElement, initial);
+	scan(document.documentElement, initial, new Set([...document.querySelectorAll('[data-bm-on="load"]')].filter(e => {
+		return e.getAnimations().some(a => {
+			return ['bm-show', 'bm-reveal'].includes(a.animationName) && a.playState === 'finished';
+		});
+	})));
 	listen();
 	update(false);
 

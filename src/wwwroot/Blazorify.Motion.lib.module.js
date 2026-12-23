@@ -7,42 +7,56 @@
 const selector = '[data-bm-enter], [data-bm-hover], [data-bm-press], [data-bm-timeline], [data-bm-scene]';
 
 // The start of motion.js's SHA-256, so a browser never runs a copy it kept from an older version of the package.
-const version = 'e5b326fc7d';
+const version = '9b4b84a3d5';
 
 // Server markup, told apart from what an interactive page renders.
 const prerendered = new WeakSet();
 
 let motion = null;
 let loading = null;
-let curtain = null;
+let hiding = false;
 
-// Until the script arrives, an entrance added to a page that has started would show, vanish and play. Shown after three
-// seconds should the script never come. Opacity, as the visibility a load entrance is hidden with keeps an input in it
-// from taking the focus.
-function drawCurtain() {
+// How long content waits hidden for the script, in milliseconds.
+const patience = 3000;
+
+// Until the script arrives, an entrance added to a page that has started would show, vanish and play. The animation shows
+// it a little after show() would have, should the script never have been asked for. Opacity, as the visibility a load
+// entrance is hidden with keeps an input in it from taking the focus.
+const hidden = `
+	:is([data-bm-enter], [data-bm-timeline][data-bm-on="load"]):not([data-bm-state]) {
+		visibility: inherit;
+		opacity: 0;
+		animation: bm-show 0s ${patience + 1000}ms forwards;
+	}
+	@keyframes bm-show { to { opacity: 1; } }
+`;
+
+// Shows a load entrance, which its own style would go on hiding. The script leaves alone what one of these animations has
+// shown.
+const shown = `
+	[data-bm-on="load"]:not([data-bm-state]) { animation: bm-show 0s forwards; }
+	@keyframes bm-show { to { visibility: inherit; } }
+`;
+
+let sheet = null;
+
+function apply(rules) {
 	if (!('adoptedStyleSheets' in document)) {
 		return;
 	}
 
-	curtain = new CSSStyleSheet();
-	curtain.replaceSync(`
-		:is([data-bm-enter], [data-bm-timeline][data-bm-on="load"]):not([data-bm-state]) {
-			visibility: inherit;
-			opacity: 0;
-			animation: bm-show 0s 3s forwards;
-		}
-		@keyframes bm-show { to { opacity: 1; } }
-	`);
-	document.adoptedStyleSheets = [...document.adoptedStyleSheets, curtain];
+	if (sheet === null) {
+		sheet = new CSSStyleSheet();
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+	}
+
+	sheet.replaceSync(rules);
 }
 
-function liftCurtain() {
-	if (curtain !== null) {
-		document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => {
-			return s !== curtain;
-		});
-		curtain = null;
-	}
+// Stops waiting: the content shows, and so does any that comes later, as the copy an interactive page swaps in.
+function show() {
+	hiding = false;
+	apply(shown);
 }
 
 // Where the app has an import map, this is the fingerprinted file, which the browser keeps for good.
@@ -55,17 +69,21 @@ function address() {
 // Resolves to the script, or to null when it cannot be had; the content then simply shows.
 function load() {
 	loading ??= (async () => {
+		const timer = setTimeout(show, patience);
+
 		try {
 			const script = await import(address());
 
-			script.start(prerendered, curtain === null);
+			script.start(prerendered, !hiding);
 			motion = script;
+			apply('');
 		} catch (ex) {
 			console.error('[Blazorify.Motion]', ex);
 			loading = null;
+			show();
+		} finally {
+			clearTimeout(timer);
 		}
-
-		liftCurtain();
 
 		return motion;
 	})();
@@ -101,7 +119,8 @@ function start(blazor) {
 	});
 
 	if (loading === null && document.querySelector(selector) === null) {
-		drawCurtain();
+		hiding = true;
+		apply(hidden);
 	}
 
 	look();
