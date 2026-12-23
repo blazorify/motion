@@ -76,7 +76,7 @@ function load() {
 
 			script.start(prerendered, !hiding);
 			motion = script;
-			apply('');
+			sheet?.replaceSync('');
 		} catch (ex) {
 			console.error('[Blazorify.Motion]', ex);
 			loading = null;
