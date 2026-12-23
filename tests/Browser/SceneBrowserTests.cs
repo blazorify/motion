@@ -237,9 +237,15 @@ namespace Blazorify.Motion.Tests.Browser {
 				"low" => new() { ViewportSize = new() { Width = 1280, Height = 300 } },
 				"motion" => new() { ReducedMotion = ReducedMotion.Reduce },
 				_ => new(),
-			}, without == "timelines" ? "delete window.ViewTimeline;" : null);
+			}, without == "timelines" ? """
+				delete window.ViewTimeline;
+				window.addEventListener('error', () => document.documentElement.dataset.broken = '');
+				window.addEventListener('unhandledrejection', () => document.documentElement.dataset.broken = '');
+				""" : null);
 
 			await page.WaitForTimeoutAsync(500);
+
+			Assert.False(await page.EvaluateAsync<Boolean>("document.documentElement.matches('[data-broken]')"), "The script failed.");
 
 			Assert.Equal("order pack ship", await page.EvaluateAsync<String>(Current));
 			Assert.Equal("1 1 1", await page.EvaluateAsync<String>("[...document.querySelectorAll('.step')].map(s => getComputedStyle(s).opacity).join(' ')"));
@@ -330,7 +336,8 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		/// <summary>
 		/// The page turning interactive while the visitor is in the scene leaves them where they were, with the same step
-		/// current, and the page hears which step that is.
+		/// current, and the page hears which step that is. The page is too short to scroll there while the scene is not held,
+		/// and a browser that saw it so would scroll back.
 		/// </summary>
 		[Theory]
 		[InlineData("chromium")]

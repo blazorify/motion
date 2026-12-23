@@ -707,6 +707,8 @@ function holdAll(resized) {
 
 		hold(track, scene);
 	}
+
+	listenToScroll();
 }
 
 function goToPosition(track, scene, index) {
@@ -733,6 +735,7 @@ function goToStep(track, step) {
 	}
 }
 
+let listening = false;
 let scrolled = 0;
 let down = true;
 
@@ -753,9 +756,45 @@ function heldScenes() {
 	});
 }
 
-function listen() {
-	scrolled = window.scrollY;
+// Tells which step is current and which way the scroll goes. Progress is the browser's to run.
+function onScroll() {
+	if (window.scrollY !== scrolled) {
+		down = window.scrollY > scrolled;
+		scrolled = window.scrollY;
+	}
 
+	for (const [track, scene] of heldScenes()) {
+		show(track, scene);
+	}
+}
+
+function onScrollEnd() {
+	for (const [track, scene] of heldScenes()) {
+		finish(track, scene);
+	}
+}
+
+// Only a page with a held scene has its scrolling listened to.
+function listenToScroll() {
+	const wanted = heldScenes().length > 0;
+
+	if (wanted === listening) {
+		return;
+	}
+
+	listening = wanted;
+
+	if (wanted) {
+		scrolled = window.scrollY;
+		window.addEventListener('scroll', onScroll, { passive: true });
+		document.addEventListener('scrollend', onScrollEnd);
+	} else {
+		window.removeEventListener('scroll', onScroll);
+		document.removeEventListener('scrollend', onScrollEnd);
+	}
+}
+
+function listen() {
 	if ('registerProperty' in CSS) {
 		// 1 wherever nothing sets it, so a bar drawn from it is full in a scene that is plain content.
 		CSS.registerProperty({ name: '--bm-progress', syntax: '<number>', inherits: true, initialValue: '1' });
@@ -763,24 +802,6 @@ function listen() {
 
 	reducedMotion.addEventListener('change', () => {
 		update(true);
-	});
-
-	// Tells which step is current and which way the scroll goes. Progress is the browser's to run.
-	window.addEventListener('scroll', () => {
-		if (window.scrollY !== scrolled) {
-			down = window.scrollY > scrolled;
-			scrolled = window.scrollY;
-		}
-
-		for (const [track, scene] of heldScenes()) {
-			show(track, scene);
-		}
-	}, { passive: true });
-
-	document.addEventListener('scrollend', () => {
-		for (const [track, scene] of heldScenes()) {
-			finish(track, scene);
-		}
 	});
 
 	document.addEventListener('click', e => {
