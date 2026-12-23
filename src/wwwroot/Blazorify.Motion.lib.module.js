@@ -576,7 +576,7 @@ function layOut(track, scene) {
 	const { bmTop, bmMinHeight, bmPhones, bmStepLength } = track.dataset;
 	const content = track.firstElementChild;
 
-	if (reducedMotion.matches || (phone.matches && bmPhones === undefined) || scene.steps.length === 0) {
+	if (reducedMotion.matches || (phone.matches && bmPhones === undefined) || scene.steps.length < 2) {
 		return false;
 	}
 

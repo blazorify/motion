@@ -288,6 +288,7 @@ namespace Blazorify.Motion.Tests.Browser {
 			await Eventually(page, Track("#chosen"), 160 + (2 * 350));
 			await Eventually(page, Track("#broken"), 160);
 			await Eventually(page, Track("#clipped"), 160);
+			await Eventually(page, Track("#single"), 80);
 			// Under the page's own header, not a sidebar or one that has scrolled away with its section.
 			await page.EvaluateAsync("window.scrollTo({ top: document.querySelector('#defaults').parentElement.getBoundingClientRect().top + window.scrollY - 60 + 560, behavior: 'instant' })");
 			await Eventually(page, "Math.round(document.querySelector('#defaults').getBoundingClientRect().top)", 60);
@@ -422,6 +423,29 @@ namespace Blazorify.Motion.Tests.Browser {
 			await Eventually(page, Track("#scene"), 320 + 800);
 			await Eventually(page, Scroll, Begin + 200);
 			await Eventually(page, Current, "pack");
+		}
+
+		/// <summary>
+		/// One step leaves nothing to go through, so the scene is plain content: steps taken away while the page runs let
+		/// it go, and brought back it is held again.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Scene_LeftWithOneStep_IsPlainContent(String engine) {
+			var page = await this.Open(engine, "/steps-interactive", new());
+
+			await Interactive(page);
+			await Held(page, "#scene");
+			await page.Locator("#few").ClickAsync();
+			await Eventually(page, Track("#scene"), 80);
+			await Eventually(page, "getComputedStyle(document.querySelector('#scene')).position", "static");
+			await Eventually(page, "getComputedStyle(document.querySelector('#order')).getPropertyValue('--bm-progress')", "1");
+			await page.Locator("#few").ClickAsync();
+			await Held(page, "#scene");
+			await Eventually(page, Track("#scene"), 240 + 1200);
+			await Eventually(page, Current, "order");
 		}
 
 		private const String Current = "[...document.querySelectorAll('[data-bm-step].bm-current')].map(s => s.id).join(' ')";

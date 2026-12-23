@@ -8,6 +8,7 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 		private Scene? scene;
 		private Boolean shown;
 		private Boolean more;
+		private Boolean few;
 		private String look = "step";
 		private String length = "400px";
 
@@ -25,6 +26,10 @@ namespace Blazorify.Motion.Tests.Host.Components.Pages {
 
 		private void Add() {
 			this.more = true;
+		}
+
+		private void Few() {
+			this.few = !this.few;
 		}
 
 		private void Mark() {

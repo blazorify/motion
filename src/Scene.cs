@@ -14,8 +14,9 @@ namespace Blazorify.Motion {
 	/// <remarks>
 	/// The current step carries the class <c>bm-current</c>, and <c>--bm-progress</c> runs from 0 to 1: on the scene
 	/// over all of its steps, on a step over that step's own scrolling. A visitor who stops part way through a step is
-	/// taken to its end, the way they were going. On phones, in a window too low for it, under reduced motion and in
-	/// browsers without scroll timelines the scene is plain content: every step is current and all progress is 1.
+	/// taken to its end, the way they were going. On phones, in a window too low for it, under reduced motion, in
+	/// browsers without scroll timelines and with fewer than two steps the scene is plain content: every step is current
+	/// and all progress is 1.
 	/// </remarks>
 	public sealed class Scene : ComponentBase {
 		private readonly MotionScript script;

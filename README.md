@@ -157,7 +157,7 @@ await this.scene.GoTo(2);
 
 `GoTo` and `StepChanged` count steps from 0. The scene is as tall as its content. It is plain content, with every step
 current and all progress 1, on phones, where the window is too low to show all of it, with reduced motion, in a browser
-without scroll-driven animations, and inside an element that scrolls or hides its overflow.
+without scroll-driven animations, inside an element that scrolls or hides its overflow, and with fewer than two steps.
 
 ## Playing from C#
 
