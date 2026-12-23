@@ -219,7 +219,7 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		/// <summary>
 		/// The service animates a plain element on a page with no motion of its own. Asked twice while the script is on
-		/// its way, both play and it is downloaded once.
+		/// its way, both play, and it is downloaded and started once.
 		/// </summary>
 		[Theory]
 		[InlineData("chromium", "/plain-interactive")]
@@ -230,12 +230,21 @@ namespace Blazorify.Motion.Tests.Browser {
 		[InlineData("webkit", "/plain-wasm")]
 		public async Task Play_OnAPlainElement_BringsTheScript(String engine, String path) {
 			var (page, downloads) = await this.Open(engine, path, delay: 500);
+			var errors = new List<String>();
+
+			// Started a second time, the script fails on what it has already registered.
+			page.Console += (_, message) => {
+				if (message.Type == "error") {
+					errors.Add(message.Text);
+				}
+			};
 
 			await Interactive(page);
 			await page.EvaluateAsync("() => { document.querySelector('#pulse').click(); document.querySelector('#pulse').click(); }");
 			await page.WaitForFunctionAsync("document.querySelector('#card').getAnimations().filter(a => a.playState === 'running').length === 2");
 
 			Assert.Single(downloads);
+			Assert.Empty(errors);
 		}
 
 		/// <summary>
@@ -336,7 +345,7 @@ namespace Blazorify.Motion.Tests.Browser {
 
 			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#above')).opacity"));
 
-			await page.WaitForFunctionAsync("document.querySelector('#load').getAnimations().length > 0");
+			await page.WaitForFunctionAsync("document.querySelector('#load').dataset.bmState === 'seen'");
 
 			Assert.Equal(0, await page.EvaluateAsync<Int32>("document.querySelector('#above').getAnimations().length"));
 			Assert.Equal("1", await page.EvaluateAsync<String>("getComputedStyle(document.querySelector('#above')).opacity"));
