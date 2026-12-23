@@ -55,8 +55,8 @@ and `aria-*` reach the rendered element.
 before it. Left out, the animation starts as the target enters the screen and ends as it leaves.
 
 The range is found again when the target arrives later, moves or changes size. Without a target on the page, or
-with reduced motion, the content just shows. The page has to be able to scroll as far as `To`: a short section at
-the very end never reaches the top of the screen.
+with reduced motion, the content just shows. Where the page cannot scroll as far as `To`, as with a short section
+at the very end, the animation ends as the page does; where it cannot reach `From` either, the content just shows.
 
 ## Your own keyframes
 

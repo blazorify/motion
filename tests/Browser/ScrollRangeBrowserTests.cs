@@ -175,6 +175,7 @@ namespace Blazorify.Motion.Tests.Browser {
 		public async Task Range_WithoutScrollTimelines_LeavesTheContentShowing(String engine) {
 			var page = await this.Open(engine, "/range", new(), """
 				delete window.ViewTimeline;
+				delete window.CSSStyleSheet;
 				window.broken = [];
 				window.addEventListener('error', e => window.broken.push(e.message));
 				window.addEventListener('unhandledrejection', e => window.broken.push(String(e.reason)));
@@ -297,6 +298,148 @@ namespace Blazorify.Motion.Tests.Browser {
 			await AssertOpacity(page, "#title", 0.75);
 		}
 
+		/// <summary>
+		/// A short section at the end of a page never reaches the top of the screen. The title tied to it is there by the
+		/// time the page has scrolled as far as it goes, where it used to stay faded for good.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium", "#title")]
+		[InlineData("firefox", "#title")]
+		[InlineData("webkit", "#title")]
+		[InlineData("chromium", "#open")]
+		[InlineData("firefox", "#open")]
+		[InlineData("webkit", "#open")]
+		public async Task Range_BeyondTheEndOfThePage_EndsWithThePage(String engine, String title) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, title, 0);
+			await ScrollToEnd(page, 60);
+			await AssertBetween(page, title);
+			await ScrollToEnd(page, 0);
+			await AssertOpacity(page, title, 1);
+		}
+
+		/// <summary>
+		/// The last element of the page, moving up as it fades in, makes the page longer until it is in place. It is
+		/// measured in place, or it would chase an end the page no longer has.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_MovingTheEndOfThePage_StillArrives(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, "#own", 0);
+			await ScrollToEnd(page, 0);
+			await AssertOpacity(page, "#own", 1);
+		}
+
+		/// <summary>
+		/// Where the page cannot scroll even to the start, there is nothing to play and the content shows.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_StartingBeyondTheEndOfThePage_LeavesTheContentShowing(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, "#title", 0);
+			await AssertOpacity(page, "#late", 1);
+			await ScrollToEnd(page, 0);
+			await AssertOpacity(page, "#late", 1);
+		}
+
+		/// <summary>
+		/// The page growing after it loaded, as more results or a late image do, brings the asked range back within
+		/// reach; shrinking again, it ends with the page once more. No window is resized, and the page's own box keeps
+		/// its height, as with the common height: 100%.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_PageGrowingAndShrinking_FollowsItsEnd(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, "#late", 1);
+			await page.EvaluateAsync("document.querySelector('#after').style.height = '2000px'");
+			await AssertOpacity(page, "#late", 0);
+			await ScrollTo(page, "#story", -48);
+			await AssertOpacity(page, "#late", 0.5);
+			await ScrollTo(page, "#story", -360);
+			await AssertOpacity(page, "#title", 0.5);
+			await page.EvaluateAsync("document.querySelector('#after').style.height = '0px'");
+			await ScrollToEnd(page, 0);
+			await AssertOpacity(page, "#title", 1);
+			await AssertOpacity(page, "#late", 1);
+		}
+
+		/// <summary>
+		/// A range that moves as the page grows does not let the hidden title flash up for a frame.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_MovingWithThePage_DoesNotFlash(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, "#title", 0);
+
+			var highest = await page.EvaluateAsync<Double>("""
+				async () => {
+					const title = document.querySelector('#title');
+					let highest = 0;
+					for (let frame = 0; frame < 40; frame++) {
+						if (frame % 4 === 0) {
+							document.querySelector('#after').style.height = `${frame * 5}px`;
+						}
+						// Read once the frame is painted, before the next one starts.
+						await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+						highest = Math.max(highest, Number(getComputedStyle(title).opacity));
+					}
+					return highest;
+				}
+				""");
+
+			Assert.Equal(0, highest, 0.03);
+		}
+
+		/// <summary>
+		/// What follows the target being taken off the page, as a list that is filtered, shortens the page too.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_ContentAfterTheTargetRemoved_FollowsThePageEnd(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await page.EvaluateAsync("document.querySelector('#after').insertAdjacentHTML('afterend', '<p id=\"more\" style=\"height: 2000px\">More</p>')");
+			await AssertOpacity(page, "#late", 0);
+			await page.EvaluateAsync("document.querySelector('#more').remove()");
+			await AssertOpacity(page, "#late", 1);
+		}
+
+		/// <summary>
+		/// In a box that scrolls by itself, the end is the box's own.
+		/// </summary>
+		[Theory]
+		[InlineData("chromium")]
+		[InlineData("firefox")]
+		[InlineData("webkit")]
+		public async Task Range_BeyondTheEndOfAScrollingBox_EndsWithTheBox(String engine) {
+			var page = await this.Open(engine, "/range-end", new());
+
+			await AssertOpacity(page, "#boxed", 0);
+			await page.EvaluateAsync("document.querySelector('#box').scrollTop = 350");
+			await AssertOpacity(page, "#boxed", 0.5);
+			await page.EvaluateAsync("document.querySelector('#box').scrollTop = 400");
+			await AssertOpacity(page, "#boxed", 1);
+		}
+
 		private async Task<IPage> OpenInteractive(String engine, String from) {
 			var page = await this.Open(engine, from, new());
 
@@ -329,6 +472,16 @@ namespace Blazorify.Motion.Tests.Browser {
 
 		private static Task ScrollTo(IPage page, String selector, Int32 past) {
 			return page.EvaluateAsync($"window.scrollTo({{ top: document.querySelector('{selector}').getBoundingClientRect().top + window.scrollY + ({past}), behavior: 'instant' }})");
+		}
+
+		private static Task ScrollToEnd(IPage page, Int32 before) {
+			return page.EvaluateAsync($"window.scrollTo({{ top: document.documentElement.scrollHeight - window.innerHeight - {before}, behavior: 'instant' }})");
+		}
+
+		private static async Task AssertBetween(IPage page, String selector) {
+			await page.WaitForTimeoutAsync(300);
+
+			Assert.InRange(await page.EvaluateAsync<Double>($"Number(getComputedStyle(document.querySelector('{selector}')).opacity)"), 0.1, 0.9);
 		}
 
 		private static async Task AssertOpacity(IPage page, String selector, Double expected) {

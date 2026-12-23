@@ -1,0 +1,27 @@
+@page "/range-end"
+
+<PageTitle>Scroll range at the end of the page</PageTitle>
+
+<style>
+	html, body { height: 100%; margin: 0; }
+</style>
+
+<div style="position: fixed; top: 0; left: 0">
+	<Animate id="title" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-100vh" To="0px">Our story</Animate>
+	<Animate id="open" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-100vh">No end given</Animate>
+	<Animate id="late" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="-96px" To="0px">Out of reach</Animate>
+	<Animate id="boxed" Enter="Preset.Fade" On="Trigger.Scroll" Target="#inner" From="-300px" To="0px">Inside a box</Animate>
+</div>
+
+<div style="height: 150vh"></div>
+
+<div id="box" style="height: 300px; overflow: auto">
+	<div style="height: 600px"></div>
+	<div id="inner" style="height: 100px">Last in the box</div>
+</div>
+
+<section id="story" style="height: 100px">Story</section>
+
+<Animate id="own" Enter="Preset.FadeUp" On="Trigger.Scroll" From="-100vh" To="0px">Last on the page</Animate>
+
+<div id="after"></div>

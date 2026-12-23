@@ -67,7 +67,7 @@ namespace Blazorify.Motion {
 
 		/// <summary>
 		/// With <see cref="Trigger.Scroll" />, where the animation ends, measured as <see cref="From" /> is. The default
-		/// is where the target has left the screen.
+		/// is where the target has left the screen. Where the page ends sooner, so does the animation.
 		/// </summary>
 		[Parameter]
 		public String? To { get; set; }
