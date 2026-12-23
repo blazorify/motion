@@ -176,24 +176,146 @@ function bind(element) {
 	}
 }
 
-// Ties the entrance to the element's passage across the viewport, through a scroll timeline the browser runs
-// itself. Where scroll timelines are missing nothing is created and the element simply shows.
-function follow(element) {
+// Every scroll entrance, and what it was last tied to.
+const followed = new Map();
+
+function findTarget(element) {
+	const selector = element.dataset.bmTarget;
+
+	if (selector === undefined) {
+		return element;
+	}
+
+	try {
+		return document.querySelector(selector);
+	} catch (ex) {
+		// Looked for again on every change to the page, so it is reported once.
+		if (!followed.has(element)) {
+			console.error('[Blazorify.Motion]', ex);
+		}
+
+		return null;
+	}
+}
+
+// Lengths in pixels: Firefox and Safari take nothing else for a range from script. The browser does the sum on an
+// element of its own, with the page's transitions off, or it would be read half way through one. Returns null when
+// one is not a length.
+function pixels(element, lengths) {
+	const unknown = lengths.find(l => {
+		return l !== undefined && !CSS.supports('scroll-margin-top', l);
+	});
+
+	if (unknown !== undefined) {
+		console.error('[Blazorify.Motion]', `"${unknown}" is not a CSS length.`);
+		return null;
+	}
+
+	const ruler = document.createElement('div');
+
+	ruler.style.setProperty('transition', 'none', 'important');
+	element.append(ruler);
+
+	const measured = lengths.map(l => {
+		if (l === undefined) {
+			return null;
+		}
+
+		ruler.style.scrollMarginTop = l;
+
+		return parseFloat(getComputedStyle(ruler).scrollMarginTop);
+	});
+
+	ruler.remove();
+
+	return measured;
+}
+
+// The stretch of scroll the entrance plays over: from and to when given, counted from where the subject's top edge
+// meets the top of the screen, otherwise the subject's passage across it. Null when there is nothing to play.
+function stretch(element) {
+	const { bmFrom, bmTo } = element.dataset;
+
+	if (bmFrom === undefined && bmTo === undefined) {
+		return { rangeStart: 'cover 0%', rangeEnd: 'cover 100%' };
+	}
+
+	const measured = pixels(element, [bmFrom, bmTo]);
+
+	if (measured === null) {
+		return null;
+	}
+
+	const [from, to] = measured;
+	// An end before its start would leave the content hidden for good in Safari.
+	const end = from !== null && to !== null ? Math.max(from, to) : to;
+
+	return {
+		rangeStart: from === null ? 'cover 0%' : `exit-crossing ${from}px`,
+		rangeEnd: end === null ? 'cover 100%' : `exit-crossing ${end}px`,
+	};
+}
+
+// Ties the entrance to the scroll through a timeline the browser runs itself. With no target on the page, a range
+// that cannot be read or no scroll timelines in the browser, nothing is created and the element simply shows.
+function follow(element, resized) {
+	const { bmEnter, bmTarget, bmFrom, bmTo } = element.dataset;
+	const key = JSON.stringify([bmEnter, bmTarget, bmFrom, bmTo]);
+	const subject = findTarget(element);
+	const previous = followed.get(element);
+	const chosen = bmTarget !== undefined || bmFrom !== undefined || bmTo !== undefined;
+
+	if (previous?.key === key && previous.subject === subject && !(resized && chosen)) {
+		return;
+	}
+
+	previous?.animation?.cancel();
+
+	const link = { key, subject, animation: null };
+
+	followed.set(element, link);
+
+	if (subject === null || (chosen && reducedMotion.matches)) {
+		return;
+	}
+
+	const motion = describe(bmEnter);
+	const range = stretch(element);
+
+	if (motion === null || range === null) {
+		return;
+	}
+
+	link.animation = element.animate(motion.keyframes, {
+		// Without an inset of its own the timeline counts a page's scroll-padding as the top of the screen.
+		timeline: new ViewTimeline(chosen ? { subject, inset: '0px' } : { subject }),
+		...range,
+		easing: 'linear',
+		fill: 'both',
+	});
+}
+
+// Keeps every scroll entrance tied to what its markup names. The target can arrive after it, leave, or be replaced,
+// as when a page swaps its prerendered markup, and lengths can change with the window.
+function followAll(resized) {
 	if (!('ViewTimeline' in window)) {
 		return;
 	}
 
-	const motion = describe(element.dataset.bmEnter);
+	const present = new Set([...document.querySelectorAll('[data-bm-enter][data-bm-on="scroll"]')].filter(e => {
+		return !inTimeline(e);
+	}));
 
-	if (motion === null) {
-		return;
+	for (const [element, link] of followed) {
+		if (!present.has(element)) {
+			link.animation?.cancel();
+			followed.delete(element);
+		}
 	}
 
-	element.animate(motion.keyframes, {
-		timeline: new ViewTimeline({ subject: element }),
-		easing: 'linear',
-		fill: 'both',
-	});
+	for (const element of present) {
+		follow(element, resized);
+	}
 }
 
 // The timeline's entrances as one sequence, each starting as the one before ends, moved by its At. The ends are
@@ -283,8 +405,6 @@ function arrive(element, initial) {
 	if (element.dataset.bmOn === 'scroll') {
 		if (timeline) {
 			scrub(element);
-		} else {
-			follow(element);
 		}
 
 		return;
@@ -339,8 +459,6 @@ function resume(element, previous) {
 	if (element.dataset.bmOn === 'scroll') {
 		if (timeline) {
 			scrub(element);
-		} else {
-			follow(element);
 		}
 
 		return;
@@ -409,6 +527,7 @@ function start() {
 	started = true;
 	mark();
 	scan(document.documentElement, true);
+	followAll(false);
 
 	new MutationObserver(mutations => {
 		const gone = [];
@@ -440,7 +559,17 @@ function start() {
 				scan(node, false);
 			}
 		}
-	}).observe(document, { childList: true, subtree: true });
+
+		followAll(false);
+	}).observe(document, {
+		childList: true,
+		subtree: true,
+		attributeFilter: ['id', 'data-bm-enter', 'data-bm-on', 'data-bm-target', 'data-bm-from', 'data-bm-to'],
+	});
+
+	window.addEventListener('resize', () => {
+		followAll(true);
+	});
 }
 
 // Called from C#: Animate.Play and IMotion.Play. Resolves when the animation ends.
@@ -529,7 +658,10 @@ function mark() {
 
 // Blazor Web App (blazor.web.js)
 export function afterWebStarted(blazor) {
-	blazor.addEventListener('enhancedload', mark);
+	blazor.addEventListener('enhancedload', () => {
+		mark();
+		followAll(false);
+	});
 	start();
 }
 

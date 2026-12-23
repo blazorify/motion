@@ -50,6 +50,29 @@ namespace Blazorify.Motion {
 		public Trigger On { get; set; } = Trigger.View;
 
 		/// <summary>
+		/// With <see cref="Trigger.Scroll" />, the element whose place on the page the scroll is measured from, as a CSS
+		/// selector such as <c>#story</c>; the first match is used. The default is the animated element itself. While
+		/// there is no such element, the content simply shows.
+		/// </summary>
+		[Parameter]
+		public String? Target { get; set; }
+
+		/// <summary>
+		/// With <see cref="Trigger.Scroll" />, where the animation starts, as a CSS length such as <c>-96px</c> from the
+		/// point where the target's top edge reaches the top of the screen: negative is before it. The default is where
+		/// the target enters the screen.
+		/// </summary>
+		[Parameter]
+		public String? From { get; set; }
+
+		/// <summary>
+		/// With <see cref="Trigger.Scroll" />, where the animation ends, measured as <see cref="From" /> is. The default
+		/// is where the target has left the screen.
+		/// </summary>
+		[Parameter]
+		public String? To { get; set; }
+
+		/// <summary>
 		/// Inside a <see cref="Timeline" />, when the entrance starts, in milliseconds after the one before it ends: a
 		/// negative value overlaps the two. Outside a timeline it does nothing.
 		/// </summary>
@@ -201,20 +224,26 @@ namespace Blazorify.Motion {
 				if (this.At != 0) {
 					builder.AddAttribute(5, "data-bm-at", this.At);
 				}
+
+				if (this.On == Trigger.Scroll) {
+					builder.AddAttribute(6, "data-bm-target", this.Target);
+					builder.AddAttribute(7, "data-bm-from", this.From);
+					builder.AddAttribute(8, "data-bm-to", this.To);
+				}
 			}
 
 			if (this.Hover is not null) {
-				builder.AddAttribute(6, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(9, "data-bm-hover", this.Hover.Describe(HoverDuration, 0, 0, Easing.EaseOut));
 			}
 
 			if (this.Press is not null) {
-				builder.AddAttribute(7, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
+				builder.AddAttribute(10, "data-bm-press", this.Press.Describe(PressDuration, 0, 0, Easing.EaseOut));
 			}
 
-			builder.AddElementReferenceCapture(8, r => {
+			builder.AddElementReferenceCapture(11, r => {
 				this.element = r;
 			});
-			builder.AddContent(9, this.ChildContent);
+			builder.AddContent(12, this.ChildContent);
 			builder.CloseElement();
 		}
 	}

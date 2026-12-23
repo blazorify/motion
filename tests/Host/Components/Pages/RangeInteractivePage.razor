@@ -1,0 +1,28 @@
+@page "/range-interactive"
+@rendermode InteractiveServer
+
+<PageTitle>Interactive scroll range</PageTitle>
+
+<div style="position: fixed; top: 0; left: 0">
+	<Animate id="title" Enter="Preset.Fade" On="Trigger.Scroll" Target="#story" From="@this.from" To="0px">Our story</Animate>
+	<Animate id="later" Enter="Preset.Fade" On="Trigger.Scroll" Target="#late" From="-96px" To="0px">Later</Animate>
+
+	<button id="show" type="button" @onclick="this.Show">Show</button>
+	<button id="toggle" type="button" @onclick="this.Toggle">Toggle</button>
+	<button id="grow" type="button" @onclick="this.Grow">Grow</button>
+	<button id="widen" type="button" @onclick="this.Widen">Widen</button>
+</div>
+
+<div style="height: @this.before; overflow-anchor: none"></div>
+
+<section id="story" style="height: 120vh; overflow-anchor: none">Story</section>
+
+@if (this.shown) {
+	<p id="added">Added by a click.</p>
+}
+
+@if (this.late) {
+	<section id="late" style="height: 120vh">Late</section>
+}
+
+<div style="height: 150vh"></div>
